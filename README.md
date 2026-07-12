@@ -3,7 +3,7 @@
 A centralized platform for college mess committees: meal ratings, a suggestion board with duplicate detection, issue reporting with live status timelines, polls, announcements, and gamified engagement — replacing WhatsApp DMs and Google Forms.
 
 > **Status: complete build, Phase 10.**
->
+
 > Phase 10 is a round of customization requested after the initial build — real committee feedback changing several defaults. **If you already ran migrations 0001–0010 on a live project, only run the two new ones (`0011`, `0012`) — do not re-run the earlier files, they'll error on tables that already exist.**
 >
 > - **Vendors & venues**: 3 vendors, 4 venues, both seeded on migration and manageable afterward from **Admin → Settings** (rename, add, deactivate — no SQL needed after the initial migration). Suggestions and issues can optionally tag a vendor and/or venue; menu days are now tracked per-venue (same menu, 4 physical locations, so ratings/counts can be broken down by where they happened).
