@@ -1,0 +1,36 @@
+-- =====================================================================
+-- MessConnect — Optional: schedule weekly-report automatically
+-- =====================================================================
+-- This migration is intentionally inert (everything below is commented
+-- out). Scheduling an Edge Function call from Postgres requires your
+-- actual project ref and a service role key baked into the request
+-- headers — values that don't exist yet when this repo is first cloned,
+-- and shouldn't be hardcoded into a migration file that might end up in
+-- version control. Uncomment and fill in your own values after deploying
+-- the weekly-report function.
+--
+-- Requires two extensions enabled first (Database → Extensions):
+--   - pg_cron  (scheduling)
+--   - pg_net   (makes the actual HTTP call to the Edge Function)
+-- =====================================================================
+
+-- create extension if not exists pg_cron;
+-- create extension if not exists pg_net;
+
+-- select cron.schedule(
+--   'weekly-report-monday',
+--   '0 6 * * 1', -- every Monday at 06:00 UTC — adjust to your timezone
+--   $$
+--   select net.http_post(
+--     url := 'https://YOUR_PROJECT_REF.supabase.co/functions/v1/weekly-report',
+--     headers := jsonb_build_object(
+--       'Content-Type', 'application/json',
+--       'Authorization', 'Bearer YOUR_SERVICE_ROLE_KEY'
+--     ),
+--     body := '{}'::jsonb
+--   );
+--   $$
+-- );
+
+-- To remove the schedule later:
+-- select cron.unschedule('weekly-report-monday');
