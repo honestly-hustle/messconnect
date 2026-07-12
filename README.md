@@ -1,21 +1,26 @@
 # MessConnect
 
-A centralized platform for college mess committees: meal ratings, a suggestion board with duplicate detection, issue reporting with live status timelines, polls, announcements, and gamified engagement — replacing WhatsApp DMs and Google Forms.
+A centralized platform for college mess committees: meal ratings, a suggestion board with duplicate detection, issue reporting with live status timelines, polls, announcements, and dark mode — replacing WhatsApp DMs and Google Forms.
 
-> **Status: complete build, Phase 10.**
-
-> Phase 10 is a round of customization requested after the initial build — real committee feedback changing several defaults. **If you already ran migrations 0001–0010 on a live project, only run the two new ones (`0011`, `0012`) — do not re-run the earlier files, they'll error on tables that already exist.**
+> **Status: in progress, Phase 10 + an unreleased-notes follow-up (migration `0013`).**
+>
+> Migration `0013_suggestion_anonymity_and_storage_fix.sql` shipped after the Phase 10 write-up below but was never folded into it. It does three things: (1) moves the "post anonymously" option from issue reports to suggestions — issues no longer expose that toggle in the UI, though the `is_anonymous` column stays on `issues` for historical rows; (2) adds the Storage RLS policies that were actually missing for the `issue-photos` bucket (marking a bucket "Public" in the dashboard only grants public **read**, not upload — every image upload was silently failing until this migration); (3) adds a missing `DELETE` policy on `public.issues` (students previously had no way to delete their own freshly-reported issue, and even staff deletes were being blocked). **If you're running migrations for the first time, this is just `0013` in sequence. If you already have 0001–0012 applied, run `0013` on its own.**
+>
+> **A few things exist in the code but aren't mentioned in the app's own feature list below** — worth knowing about if you're picking this project back up:
+> - **Dark mode** is fully built (`useDarkMode`, a toggle in the header, `dark:` classes throughout) but was never called out in any phase description.
+> - **Merging duplicate suggestions** — Admin → Suggestions can merge one suggestion into another (`useMergeSuggestion`): votes from the duplicate are carried over to the target and the duplicate is marked `rejected` with a `merged_into` reference.
+> - **An `admin_logs` table** has existed since Phase 1/2 and every admin mutation (role changes, bans, status changes, pin toggles, merges, etc.) writes to it via `logAdminAction()` — but nothing in the UI currently reads it back. It's a silent audit trail with no admin page to view it yet.
+>
+> **Phase 10** was a round of customization requested after the initial build — real committee feedback changing several defaults.
 >
 > - **Vendors & venues**: 3 vendors, 4 venues, both seeded on migration and manageable afterward from **Admin → Settings** (rename, add, deactivate — no SQL needed after the initial migration). Suggestions and issues can optionally tag a vendor and/or venue; menu days are now tracked per-venue (same menu, 4 physical locations, so ratings/counts can be broken down by where they happened).
 > - **Issue severity is no longer student-selectable** — removed from the report form entirely (every student was just picking "critical"). New issues default to `medium`; the committee sets real severity from **Admin → Issues**.
-> - **Leaderboard and achievements/badges removed from the UI.** In their place: a **"My Activity"** feed on both the Dashboard and Profile page, showing a student's own suggestions and issues with their current status (pending/accepted/rejected/implemented, or the issue pipeline stages) — so a student can see "did my thing get approved" without any gamification layer. (The underlying `badges`/`user_badges` tables and award triggers from Phase 4 are untouched in the database — just no longer surfaced — in case you want them back later.)
-> - **Announcements now have real scheduling**: an optional `event_date` (when the announced thing happens, e.g. "Pizza Night" on a specific Friday) separate from when it was posted, plus a `starts_at`/`ends_at` display window. The student-facing query now only shows announcements whose window is currently active — post something for next week and it won't clutter today's dashboard yet.
-> - **New Admin → Venue Activity page**: pick a metric (issues / suggestions / meals rated) and a date range (7/30/90 days), see a stacked daily bar chart per venue plus per-venue totals, export to CSV. This doubles as the "filter instead of monthly report" option.
-> - **Reports are no longer hardcoded to weekly**: the existing `weekly-report` Edge Function now accepts a `days` parameter — Admin → Reports has a Weekly / Monthly / Quarterly selector before generating. Same PDF pipeline, no new function needed.
+> - **Leaderboard and achievements/badges removed from the UI.** In their place: a **"My Activity"** feed on both the Dashboard and Profile page, showing a student's own suggestions and issues with their current status (pending/accepted/rejected/implemented, or the issue pipeline stages) — so a student can see "did my thing get approved" without any gamification layer. (The underlying `badges`/`user_badges` tables, award triggers, and `leaderboard` view from Phase 3/4 are untouched in the database and still queryable — `useLeaderboard` also backs the "You Said, We Did" page's implemented-suggestions feed — just not surfaced as a ranked leaderboard anymore.)
+> - **Announcements now have real scheduling**: an optional `event_date` (when the announced thing happens, e.g. "Pizza Night" on a specific Friday) separate from when it was posted, plus a `starts_at`/`ends_at` display window. The student-facing query now only shows announcements whose window is currently active.
+> - **Admin → Venue Activity page**: pick a metric (issues / suggestions / meals rated) and a date range (7/30/90 days), see a stacked daily bar chart per venue plus per-venue totals, export to CSV.
+> - **Reports are no longer hardcoded to weekly**: the `weekly-report` Edge Function accepts a `days` parameter — Admin → Reports has a Weekly / Monthly / Quarterly selector before generating. Same PDF pipeline, no new function needed.
 >
-> **Not yet built**: nothing new introduced by this phase is left half-done, but the honesty caveat from Phase 7 still applies — the Edge Function changes (the `days` parameter) are code-reviewed, not execution-tested, for the same Deno-availability reason as before.
->
-> Every feature in the original spec is implemented across the phases summarized below, plus this customization round.
+> Every feature in the original spec is implemented across the phases summarized below, plus the customization rounds above.
 >
 > **Phase 1**: auth, schema + RLS, dashboard, QR-triggered meal rating, suggestion board, issue reporting with a live timeline.
 > **Phase 2**: full admin console — analytics, suggestion/issue moderation, menu management, announcements, polls, user management, CSV export.
@@ -23,33 +28,33 @@ A centralized platform for college mess committees: meal ratings, a suggestion b
 > **Phase 4**: live notification bell (Supabase Realtime) and automatic badge-awarding triggers.
 > **Phase 5**: comment reply threading + @mentions, comment likes, pinning.
 > **Phase 6**: infinite scroll, lighter dashboard queries, code-splitting (~1MB → ~142KB initial JS).
-> **Phase 7**: AI categorization/sentiment + weekly PDF reports via Edge Functions (⚠️ still not executable-tested — see below).
+> **Phase 7**: AI categorization/sentiment + weekly PDF reports via Edge Functions (⚠️ code-reviewed, not execution-tested — see below).
 > **Phase 8**: rate limiting, banned-user enforcement, spam heuristics at the database layer.
 > **Phase 9**: automated tests + real pagination on the PDF renderer.
-> - **28 unit tests** (`npm test`), all passing, covering the logic most likely to silently break: college-email validation, meal-slot time-of-day boundaries, comment tree-building (including orphaned replies and nested threads), @mention parsing, and CSV export escaping.
-> - **These tests caught a real bug while being written**: `exportToCsv`'s header row wasn't quoted/escaped the same way data rows were — harmless today since header names are just object keys, but inconsistent and a latent bug if a CSV column name ever contained a comma. Fixed in this phase, verified by the test that caught it.
-> - **`weekly-report`'s PDF renderer now actually paginates** — it adds new pages when content overflows instead of the previous "stop rendering past 100pt from the bottom" guard.
-> - **Optional `pg_cron` scheduling template** added for `weekly-report` (`0010_schedule_weekly_report.sql`) — commented out by default since it needs your real project ref and service key filled in.
+> - **28 unit tests** (`npm test`), all passing, covering the logic most likely to silently break: college-email validation, meal-slot time-of-day boundaries, comment tree-building (including orphaned replies and nested threads), @mention parsing, and CSV export escaping (including the header-row escaping bug the tests themselves caught while being written).
+> - **`weekly-report`'s PDF renderer paginates** — it adds new pages when content overflows instead of stopping past a fixed offset from the bottom.
+> - **Optional `pg_cron` scheduling template** for `weekly-report` (`0010_schedule_weekly_report.sql`) — commented out by default since it needs your real project ref and service key filled in.
 >
-> **What's genuinely unverified**: the two Edge Functions (`analyze-suggestion`, `weekly-report`) run on Deno, which isn't available in the sandbox this was built in — I reviewed that code carefully but could not execute it. Everything else — every migration, every React component, every hook, and now 28 tests — has been typechecked, production-built, and test-run in this environment. That distinction is called out explicitly rather than glossed over.
+> **What's genuinely unverified**: the two Edge Functions (`analyze-suggestion`, `weekly-report`) run on Deno, which isn't available in the sandbox this was built in — reviewed carefully but not executed. Everything else — every migration, every React component, every hook, and the 28 tests — has been typechecked, production-built, and test-run in this environment.
 
 ---
 
 ## Tech stack
 
-- React 18 + Vite + TypeScript + Tailwind CSS
-- React Router, TanStack Query, Framer Motion, Lucide Icons
+- React 18 + Vite + TypeScript + Tailwind CSS (dark mode via `darkMode: 'class'`)
+- React Router, TanStack Query, Framer Motion, Recharts, Lucide Icons, react-hot-toast
 - Supabase: Postgres, Auth, Storage, Realtime, Row Level Security
+- Vitest + Testing Library for unit tests
 - Deployed on Netlify
 
 ## Testing
 
 ```bash
-npm test          # run all unit tests once
+npm test            # run all unit tests once
 npm run test:watch  # watch mode
 ```
 
-28 tests cover `isCollegeEmail`, `currentMealSlot`, comment tree-building (`buildTree`), @mention parsing, and CSV export. These are unit tests for pure logic, not end-to-end tests — there's no automated coverage yet for the Supabase-integrated hooks/components or the Edge Functions (see Roadmap).
+28 tests cover `isCollegeEmail`, `currentMealSlot`, comment tree-building (`buildTree`), @mention parsing (`mentions.ts`), and CSV export (`exportToCsv`). These are unit tests for pure logic, not end-to-end tests — there's no automated coverage yet for the Supabase-integrated hooks/components or the Edge Functions (see Roadmap).
 
 ## Getting started
 
@@ -75,7 +80,8 @@ npm run dev
    - `0010_schedule_weekly_report.sql` — optional, inert by default; template for scheduling `weekly-report` via `pg_cron`
    - `0011_vendors_and_venues.sql` — vendors + venues tables, links them to suggestions/issues/menu days
    - `0012_announcement_scheduling.sql` — event date + display validity window on announcements
-3. Create a public Storage bucket named `issue-photos` (Storage → New bucket → Public), and another named `reports` for weekly PDF reports.
+   - `0013_suggestion_anonymity_and_storage_fix.sql` — moves anonymity to suggestions, adds the Storage RLS policies `issue-photos` needed for uploads to actually work, adds the missing `issues` delete policy
+3. Create a public Storage bucket named `issue-photos` (Storage → New bucket → Public — note this only grants public **read**; migration `0013` adds the insert/delete policies uploads actually need), and another named `reports` for weekly PDF reports.
 4. Enable **Google** as an auth provider in Authentication → Providers if you want Google Sign-In, or leave email OTP as the only method.
 5. Copy your Project URL and `anon` public key into `.env`.
 
@@ -89,7 +95,7 @@ supabase functions deploy weekly-report
 supabase secrets set ANTHROPIC_API_KEY=sk-ant-your-key-here
 ```
 
-`analyze-suggestion` is invoked automatically by the client after every new suggestion. `weekly-report` is invoked on demand from the admin Reports tab — or schedule it to run automatically (e.g. every Monday) via `pg_cron` + `pg_net`, following the same pattern documented in `0005_badge_triggers.sql` for `award_top_contributors()`.
+`analyze-suggestion` is invoked automatically by the client after every new suggestion. `weekly-report` is invoked on demand from the admin Reports tab (Weekly / Monthly / Quarterly, via the `days` parameter) — or schedule it via `pg_cron` + `pg_net`, following the pattern documented in `0005_badge_triggers.sql` for `award_top_contributors()`.
 
 **These two functions were written but not executed in this environment** (no Deno runtime available here) — test them with `supabase functions serve` and real data before depending on them in production.
 
@@ -101,7 +107,7 @@ Edit `src/lib/supabase.ts`:
 export const ALLOWED_EMAIL_DOMAIN = '@yourcollege.edu';
 ```
 
-This gates the magic-link email flow. For Google Sign-In, Supabase itself doesn't restrict by domain, so also set up an [Auth Hook](https://supabase.com/docs/guides/auth/auth-hooks) or a Postgres trigger that rejects/deletes signups whose email doesn't match your domain, if you want that enforced server-side rather than just in the UI.
+`isCollegeEmail()` actually enforces this (case-insensitively, rejecting substrings and personal providers — see `src/lib/supabase.test.ts`) and gates the magic-link email flow. For Google Sign-In, Supabase itself doesn't restrict by domain, so also set up an [Auth Hook](https://supabase.com/docs/guides/auth/auth-hooks) or a Postgres trigger that rejects/deletes signups whose email doesn't match your domain, if you want that enforced server-side rather than just in the UI.
 
 ### 3. Wire up the QR codes
 
@@ -125,24 +131,34 @@ When a student scans it and opens the app, `useQrMealDetection` resolves the tok
 
 ```
 supabase/
-  migrations/             SQL schema, RLS policies, seed data, views, triggers
+  migrations/             SQL schema, RLS policies, seed data, views, triggers (0001–0013, run in order)
   functions/
     analyze-suggestion/   Edge Function: AI category-fit + sentiment check
-    weekly-report/        Edge Function: AI weekly digest + PDF generation
+    weekly-report/        Edge Function: AI weekly digest + paginated PDF generation
     _shared/cors.ts       Shared CORS headers
 src/
   components/
-    layout/               App shell (navbar, bottom nav, FAB)
+    layout/               App shell (navbar, bottom nav, FAB, dark-mode toggle)
     admin/                 Admin shell nav
-    meals/                Meal rating modal
-    suggestions/          Suggestion card, new-suggestion modal (w/ duplicate detection)
-    issues/                Report-issue modal
-    ui/                    Shared primitives (comment thread, mention input, issue timeline, poll card, notification bell, spinner)
+    meals/                 Meal rating modal
+    suggestions/           Suggestion card, new-suggestion modal (duplicate detection, anonymous posting)
+    issues/                Report-issue modal (photo picker, vendor/venue tagging)
+    ui/                    Shared primitives (comment thread, mention input, issue timeline, poll card,
+                            notification bell, spinner)
   contexts/AuthContext.tsx Auth/session/profile state
-  hooks/                   Data-fetching hooks (React Query + Supabase), incl. useAdmin.ts
-  pages/                   Route-level pages
-  pages/admin/             Admin console pages (overview, suggestions, issues, menu, announcements, polls, users, reports)
+  hooks/                   Data-fetching hooks (React Query + Supabase)
+    useAdmin.ts              admin analytics, moderation, merge duplicates, CSV export, audit logging
+    useLeaderboard.ts        leaderboard query (data layer only) + implemented-suggestions feed for "You Said, We Did"
+    useDarkMode.ts           theme toggle, persisted to localStorage
+    (plus per-resource hooks: meals, suggestions, issues, comments, activity, announcements,
+     polls, notifications, vendors/venues, infinite-scroll sentinel)
+  pages/                   Route-level pages (Dashboard, Suggestions, Issues, Profile, Login,
+                           Onboarding, You Said We Did)
+  pages/admin/             Admin console pages (overview, suggestions, issues, menu, announcements,
+                           polls, users, reports, venues [analytics], settings [vendor/venue CRUD])
   types/                   Shared TypeScript types + status color/label maps
+  lib/                     Supabase client + email-domain check, @mention parsing helpers
+  test/                    Vitest setup
 ```
 
 ## Promoting a user to committee/admin
@@ -155,7 +171,7 @@ update public.users set role = 'admin' where email = 'you@yourcollege.edu';
 
 ## Roles
 
-Three roles live in `public.users.role`: `student`, `committee`, `admin`. RLS policies distinguish `is_staff()` (committee + admin) vs plain students — e.g. only staff can change an issue's status or pin a suggestion. The `/admin` console (Phase 2) now lets existing admins manage this in-app; see "Promoting a user" above for the first one.
+Three roles live in `public.users.role`: `student`, `committee`, `admin`. RLS policies distinguish `is_staff()` (committee + admin) vs plain students — e.g. only staff can change an issue's status or pin a suggestion. The `/admin` console (Phase 2) lets existing admins manage this in-app; see "Promoting a user" above for the first one.
 
 ## Roadmap (beyond the original spec)
 
@@ -163,6 +179,7 @@ Every feature in the original brief is now built, including security, and the lo
 
 - **Verify the Edge Functions**: run `supabase functions serve` locally, post a test suggestion, and confirm `analyze-suggestion` actually writes `ai_sentiment`/`ai_category_confidence`; then run `weekly-report` against real data and check the PDF renders as expected across multiple pages. This wasn't possible to test in the sandbox this was built in.
 - **Schedule `weekly-report`** automatically: fill in the template in `0010_schedule_weekly_report.sql` with your project ref and service key.
+- **Surface the admin audit log**: `admin_logs` has been populated since Phase 1/2 (every role change, ban, status change, pin, merge, etc. via `logAdminAction()`) but there's no admin page that reads it back yet — a simple filterable table would make it visible.
 - **Tune the rate limits** once you have real usage data — 5 suggestions/hour and 200 votes/hour were chosen as reasonable defaults, not measured against actual student behavior.
 - **Broaden test coverage**: the current 28 tests cover pure logic (email validation, time-of-day boundaries, tree-building, CSV escaping). The Supabase-integrated hooks, React components, and both Edge Functions have no automated coverage yet — component tests would need a mocked Supabase client; Edge Function tests would need Deno's test runner.
 - **Per-venue menu differences**: the schema currently assumes identical menus across venues (one dish list applied to every selected venue in one save). If venues ever need genuinely different dishes on the same day, the Admin → Menu planner would need a per-venue item picker instead of one shared list.
