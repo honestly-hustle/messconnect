@@ -102,6 +102,7 @@ export default function LoginPage() {
               )}
             </>
           )}
+          <p className="muted mt-8 text-sm"><a href="/privacy.html" className="underline">Privacy policy</a></p>
         </div>
       </div>
     </div>
