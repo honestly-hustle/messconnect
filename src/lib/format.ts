@@ -21,6 +21,19 @@ export function formatDay(value: string) {
   return parse(value).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
+/** Monday of the current week, or of the week `offset` weeks later. */
+export function weekStart(offset = 0, now = new Date()) {
+  return localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + offset * 7));
+}
+
+/** "22 Dec to 28 Dec" for the week starting on that Monday. */
+export function formatWeek(monday: string) {
+  const start = parse(monday);
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+  const day = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  return `${day(start)} to ${day(end)}`;
+}
+
 export function formatDateTime(value: string) {
   return parse(value).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 }

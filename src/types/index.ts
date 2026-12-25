@@ -62,6 +62,18 @@ export interface MenuDay {
   items?: MenuItem[];
 }
 
+/** One uploaded file that is the menu for a week, at one venue. */
+export interface WeekMenu {
+  id: string;
+  week_start: string;
+  venue_id: string;
+  venue: Pick<Venue, 'id' | 'name'> | null;
+  file_path: string;
+  file_name: string;
+  pages: string[];
+  created_at: string;
+}
+
 export interface Rating {
   id: string;
   user_id: string;

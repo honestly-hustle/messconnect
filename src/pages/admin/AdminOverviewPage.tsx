@@ -14,11 +14,6 @@ export default function AdminOverviewPage() {
   if (isPending) return <Skeletons className="h-40" />;
   if (isError) return <ErrorState what="the overview" onRetry={refetch} />;
 
-  // With few dishes the two lists would repeat each other, so split them down the middle.
-  const half = Math.min(5, Math.ceil(data.dishes.length / 2));
-  const best = data.dishes.slice(0, half);
-  const worst = data.dishes.slice(half).slice(-5).reverse();
-
   return (
     <div className="space-y-8">
       <PageHeader title="Overview" />
@@ -46,11 +41,6 @@ export default function AdminOverviewPage() {
         ) : <p className="muted text-sm">No ratings yet. They show up here as students rate meals.</p>}
       </section>
 
-      <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
-        <DishList title="Best rated dishes" dishes={best} />
-        <DishList title="Lowest rated dishes" dishes={worst} />
-      </div>
-
       <section>
         <h2 className="mb-3 text-lg font-bold">Latest meal comments</h2>
         {feedback?.length ? (
@@ -68,28 +58,6 @@ export default function AdminOverviewPage() {
         ) : <p className="muted text-sm">No comments yet.</p>}
       </section>
     </div>
-  );
-}
-
-function DishList({ title, dishes }: { title: string; dishes: { name: string; avgRating: number; count: number }[] }) {
-  return (
-    <section>
-      <h2 className="mb-1 text-lg font-bold">{title}</h2>
-      <p className="muted mb-3 text-sm">Meal ratings over 30 days, by dish served</p>
-      {dishes.length ? (
-        <ul className="space-y-3">
-          {dishes.map((d) => (
-            <li key={d.name}>
-              <div className="flex justify-between gap-3 text-sm">
-                <span className="truncate font-medium">{d.name}</span>
-                <span className="muted shrink-0 tabular-nums"><strong className="text-ink-900 dark:text-ink-100">{Number(d.avgRating).toFixed(1)}</strong> ({d.count})</span>
-              </div>
-              <div className="mt-1 h-1.5 rounded-full bg-ink-200 dark:bg-ink-800"><div className="h-full rounded-full bg-warning-400" style={{ width: `${(d.avgRating / 5) * 100}%` }} /></div>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="muted text-sm">Not enough ratings yet.</p>}
-    </section>
   );
 }
 

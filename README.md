@@ -60,7 +60,7 @@ After that, add committee members in the app under Committee → Students.
 
 ### 5. Content
 
-In the Committee area: rename the placeholder venues and vendors (Settings), then add dishes and today's menu (Menu).
+In the Committee area: rename the placeholder venues and vendors (Settings), then upload this week's menu (Menu).
 
 ## Development
 
@@ -106,6 +106,9 @@ supabase/
 | Admin | Also change roles |
 
 ## Optional extras
+
+**Weekly menu.** The committee uploads one PDF, Word file or set of photos per week. PDFs become page images in the
+browser at upload; Word files can only be opened. Publishing also creates that week's meals, so ratings keep working.
 
 **QR codes.** Every meal of every day has its own `qr_token` in `menu_days`. A QR code pointing to
 `https://YOUR-SITE/?qr=TOKEN` opens the rating form for that meal. The app does not generate the codes.

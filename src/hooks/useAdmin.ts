@@ -2,12 +2,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { ISSUE_COLUMNS } from '@/hooks/useIssues';
-import { toMenuDay } from '@/hooks/useMeals';
 import { withResults } from '@/hooks/usePolls';
 import { SUGGESTION_COLUMNS } from '@/hooks/useSuggestions';
 import { showError } from '@/lib/toast';
 import type {
-  Announcement, AppUser, Issue, IssueSeverity, IssueStatus, MealType, MenuItem, Poll, Suggestion, SuggestionStatus, UserRole,
+  Announcement, AppUser, Issue, IssueSeverity, IssueStatus, MealType, Poll, Suggestion, SuggestionStatus, UserRole,
 } from '@/types';
 import toast from 'react-hot-toast';
 
@@ -25,7 +24,6 @@ export interface AdminOverview {
   totalStudents: number;
   avgRating: number | null;
   trend: { date: string; avgRating: number; count: number }[];
-  dishes: { name: string; avgRating: number; count: number }[];
 }
 
 export function useAdminOverview() {
@@ -226,86 +224,6 @@ export function useUpdateIssueStatus() {
       qc.invalidateQueries({ queryKey: ['issue-timeline'] });
     },
     onError: showError('Could not update issue'),
-  });
-}
-
-// ---------------------------------------------------------------------
-// Menu management
-// ---------------------------------------------------------------------
-export function useAdminMenuItems() {
-  return useQuery({
-    queryKey: ['admin', 'menu-items'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('menu_items').select('*').order('name');
-      if (error) throw error;
-      return data as MenuItem[];
-    },
-  });
-}
-
-export function useCreateMenuItem() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: { name: string; description: string; is_special: boolean }) => {
-      const { error } = await supabase.from('menu_items').insert(input);
-      if (error) throw error;
-    },
-    onSuccess: () => { toast.success('Dish added'); qc.invalidateQueries({ queryKey: ['admin', 'menu-items'] }); },
-    onError: showError('Could not add dish'),
-  });
-}
-
-export function useDeleteMenuItem() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from('menu_items').delete().eq('id', id);
-      if (error) throw error;
-    },
-    onSuccess: () => { toast.success('Dish removed'); qc.invalidateQueries({ queryKey: ['admin'] }); qc.invalidateQueries({ queryKey: ['menu'] }); },
-    onError: showError('Could not remove dish'),
-  });
-}
-
-export function useSaveMenu() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: { date: string; meal: MealType; itemIds: string[]; isFestival: boolean; venueIds: string[] }) => {
-      const { error } = await supabase.rpc('admin_save_menu', {
-        p_date: input.date, p_meal: input.meal, p_item_ids: input.itemIds, p_is_festival: input.isFestival, p_venue_ids: input.venueIds,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => { toast.success('Menu saved'); qc.invalidateQueries({ queryKey: ['menu'] }); qc.invalidateQueries({ queryKey: ['admin', 'menu-days'] }); },
-    onError: showError('Could not save menu'),
-  });
-}
-
-export function useDeleteMenuDays() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (ids: string[]) => {
-      const { error } = await supabase.from('menu_days').delete().in('id', ids);
-      if (error) throw error;
-    },
-    onSuccess: () => { toast.success('Menu removed'); qc.invalidateQueries({ queryKey: ['menu'] }); qc.invalidateQueries({ queryKey: ['admin', 'menu-days'] }); },
-    onError: showError('Could not remove menu'),
-  });
-}
-
-export function useAdminMenuDays(fromDate: string) {
-  return useQuery({
-    queryKey: ['admin', 'menu-days', fromDate],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('menu_days')
-        .select('*, venue:venues(id, name), menu_day_items(menu_items(*))')
-        .gte('menu_date', fromDate)
-        .order('menu_date', { ascending: true })
-        .order('meal', { ascending: true });
-      if (error) throw error;
-      return data.map(toMenuDay);
-    },
   });
 }
 

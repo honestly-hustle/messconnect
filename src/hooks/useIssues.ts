@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { supabase } from '@/lib/supabase';
+import { compressPhoto } from '@/lib/image';
 import { showError } from '@/lib/toast';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Issue, IssueTimelineEntry, MealType } from '@/types';
@@ -99,28 +100,6 @@ export function useReportIssue() {
     },
     onError: showError('Could not report the issue'),
   });
-}
-
-/** Shrinks to at most 1600px JPEG. Phone photos are 5–10 MB, painful on mess Wi-Fi. */
-async function compressPhoto(file: File): Promise<Blob> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(img.naturalWidth * scale);
-    canvas.height = Math.round(img.naturalHeight * scale);
-    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
-    if (!blob) throw new Error();
-    return blob;
-  } catch {
-    throw new Error('That photo could not be read. Try a JPG or PNG.');
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
 
 async function uploadIssuePhoto(file: File) {

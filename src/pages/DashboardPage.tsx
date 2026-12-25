@@ -4,7 +4,7 @@ import { useSuggestions } from '@/hooks/useSuggestions';
 import { useOpenIssuesCount } from '@/hooks/useIssues';
 import { useActivePolls } from '@/hooks/usePolls';
 import { useAnnouncements } from '@/hooks/useAnnouncements';
-import TodayMenu from '@/components/meals/TodayMenu';
+import WeekMenu from '@/components/meals/WeekMenu';
 import SuggestionCard from '@/components/suggestions/SuggestionCard';
 import PollCard from '@/components/ui/PollCard';
 import MyActivityFeed from '@/components/ui/MyActivityFeed';
@@ -31,7 +31,7 @@ export default function DashboardPage() {
         </article>
       ))}
 
-      <TodayMenu />
+      <WeekMenu />
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <section>
