@@ -23,6 +23,14 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
 }
 
+/** Server failures reach us with no readable text (the message is literally "{}"), so they get their own wording. */
+function emailSignInError(error: { status?: number; message: string }) {
+  if (error.status === 429) return 'Too many sign-in emails right now. Please try again in a while.';
+  if (error.status === undefined || error.status === 0) return "Can't reach MessConnect. Check your connection and try again.";
+  if (error.status >= 500) return "We couldn't send your sign-in email. Please try again later or tell the mess committee.";
+  return error.message;
+}
+
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -68,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email: email.trim().toLowerCase(),
       options: { emailRedirectTo: window.location.origin },
     });
-    if (error) toast.error(error.status === 429 ? 'Too many sign-in emails right now. Please try again in a while.' : error.message);
+    if (error) toast.error(emailSignInError(error));
     return !error;
   }
 
