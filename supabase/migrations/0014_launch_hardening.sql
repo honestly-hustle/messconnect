@@ -104,12 +104,6 @@ alter table public.ratings add constraint ratings_length check (char_length(coal
 alter table public.polls drop constraint if exists polls_options_count;
 alter table public.polls add constraint polls_options_count check (cardinality(options) between 2 and 6) not valid;
 
--- Empty demo rows from 0003: they show up as an unpublished menu with no venue.
-delete from public.menu_days d
-where d.venue_id is null
-  and not exists (select 1 from public.menu_day_items i where i.menu_day_id = d.id)
-  and not exists (select 1 from public.ratings r where r.menu_day_id = d.id);
-
 -- ---------------------------------------------------------------------
 -- 4. Existing trigger functions must run with the owner's rights
 -- ---------------------------------------------------------------------
