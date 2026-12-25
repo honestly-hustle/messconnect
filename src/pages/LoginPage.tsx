@@ -75,7 +75,9 @@ export default function LoginPage() {
                     ? `That account can't sign in. MessConnect only accepts ${ALLOWED_EMAIL_DOMAIN} accounts.`
                     : /expired|invalid/i.test(authRedirectError)
                       ? 'That sign-in link has expired or was already used. Please request a new one.'
-                      : authRedirectError}
+                      : /external code|user profile from external/i.test(authRedirectError)
+                        ? "Google sign-in isn't working right now. Please try again later or tell the mess committee."
+                        : authRedirectError}
                 </p>
               )}
 
