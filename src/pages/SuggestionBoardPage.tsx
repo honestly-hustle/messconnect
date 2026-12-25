@@ -1,87 +1,77 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
-import { useSuggestions, SortMode } from '@/hooks/useSuggestions';
+import { Bookmark, Loader2, Search } from 'lucide-react';
+import { useBookmarks, useSuggestions, type SortMode } from '@/hooks/useSuggestions';
+import { useDebounced } from '@/hooks/useDebounced';
 import { useInfiniteScrollSentinel } from '@/hooks/useInfiniteScrollSentinel';
+import { CATEGORIES } from '@/lib/labels';
 import SuggestionCard from '@/components/suggestions/SuggestionCard';
+import { EmptyState, ErrorState, PageHeader, Segmented, Skeletons } from '@/components/ui/Page';
 import type { SuggestionCategory } from '@/types';
 
 const SORTS: { value: SortMode; label: string }[] = [
-  { value: 'trending', label: 'Trending' },
-  { value: 'newest', label: 'Newest' },
-  { value: 'most_upvoted', label: 'Most Upvoted' },
-  { value: 'recently_updated', label: 'Recently Updated' },
-];
-
-const CATEGORIES: { value: SuggestionCategory | 'all'; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'food_breakfast', label: 'Breakfast' },
-  { value: 'food_lunch', label: 'Lunch' },
-  { value: 'food_dinner', label: 'Dinner' },
-  { value: 'food_snacks', label: 'Snacks' },
-  { value: 'facilities_cleanliness', label: 'Cleanliness' },
-  { value: 'facilities_staff', label: 'Staff' },
-  { value: 'facilities_infrastructure', label: 'Infrastructure' },
-  { value: 'facilities_water', label: 'Water' },
-  { value: 'other', label: 'Other' },
+  { value: 'trending', label: 'Top' },
+  { value: 'newest', label: 'New' },
+  { value: 'recently_updated', label: 'Active' },
 ];
 
 export default function SuggestionBoardPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const urlQuery = params.get('q') ?? '';
+  const [search, setSearch] = useState(urlQuery);
   const [sort, setSort] = useState<SortMode>('trending');
   const [category, setCategory] = useState<SuggestionCategory | 'all'>('all');
-  const search = params.get('q') ?? '';
-  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useSuggestions({ sort, category, search });
-  const suggestions = data?.pages.flat();
-  const sentinelRef = useInfiniteScrollSentinel(() => fetchNextPage(), !!hasNextPage && !isFetchingNextPage);
+  const [savedOnly, setSavedOnly] = useState(false);
+  const { data: bookmarks } = useBookmarks();
+  const debounced = useDebounced(search);
+  const input = useRef<HTMLInputElement>(null);
+
+  // The header search box navigates here with ?q=…
+  useEffect(() => { setSearch(urlQuery); }, [urlQuery]);
+  const focus = params.has('focus');
+  useEffect(() => {
+    if (!focus) return;
+    input.current?.focus();
+    setParams({}, { replace: true });
+  }, [focus, setParams]);
+
+  const query = useSuggestions({ sort, category, search: debounced, ids: savedOnly ? bookmarks ?? [] : undefined });
+  const suggestions = query.data?.pages.flat();
+  const sentinelRef = useInfiniteScrollSentinel(query.fetchNextPage, query.hasNextPage && !query.isFetchingNextPage);
+  const filtered = !!debounced || category !== 'all' || savedOnly;
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="font-display text-2xl font-bold">Suggestion Board</h1>
-        <p className="text-sm text-slate-500">Vote up what you want to see changed. The committee reviews the top ideas every week.</p>
-      </div>
+    <div className="space-y-5">
+      <PageHeader title="Suggestions" hint="Vote for what you want changed. The committee looks at the top ones first." />
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-          {SORTS.map((s) => (
-            <button
-              key={s.value}
-              onClick={() => setSort(s.value)}
-              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                sort === s.value ? 'bg-white shadow-softer dark:bg-slate-700' : 'text-slate-500'
-              }`}
-            >
-              {s.label}
-            </button>
-          ))}
+        <div className="relative w-full md:w-64">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+          <input ref={input} type="search" className="input pl-10" placeholder="Search" aria-label="Search suggestions" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <select className="input w-auto" value={category} onChange={(e) => setCategory(e.target.value as any)}>
-          {CATEGORIES.map((c) => (
-            <option key={c.value} value={c.value}>{c.label}</option>
-          ))}
+        <Segmented label="Sort by" value={sort} options={SORTS} onChange={setSort} />
+        <select aria-label="Topic" className="input w-auto" value={category} onChange={(e) => setCategory(e.target.value as SuggestionCategory | 'all')}>
+          <option value="all">All topics</option>
+          {CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
+        <button type="button" aria-pressed={savedOnly} onClick={() => setSavedOnly((v) => !v)} className={`btn-secondary ${savedOnly ? '!border-primary-500 !text-primary-700 dark:!text-primary-200' : ''}`}>
+          <Bookmark className={`h-4 w-4 ${savedOnly ? 'fill-current' : ''}`} /> Saved
+        </button>
       </div>
 
-      {isLoading && (
-        <div className="space-y-3">
-          {[...Array(4)].map((_, i) => <div key={i} className="skeleton h-28 w-full" />)}
-        </div>
+      {query.isPending && <Skeletons count={4} className="h-36" />}
+      {query.isError && <ErrorState what="suggestions" onRetry={query.refetch} />}
+      {suggestions && !suggestions.length && (
+        filtered
+          ? <EmptyState title="Nothing matches" hint="Try another word or topic, or post it yourself." />
+          : <EmptyState title="No suggestions yet" hint="Use the + button to post the first one." />
       )}
 
-      {!isLoading && !suggestions?.length && (
-        <div className="card p-10 text-center text-sm text-slate-500">
-          No suggestions here yet — be the first to share one.
-        </div>
-      )}
+      <div className="space-y-3">{suggestions?.map((s) => <SuggestionCard key={s.id} suggestion={s} />)}</div>
 
-      <div className="space-y-3">
-        {suggestions?.map((s) => <SuggestionCard key={s.id} suggestion={s} />)}
-      </div>
-
-      {hasNextPage && (
-        <div ref={sentinelRef} className="flex justify-center py-4">
-          {isFetchingNextPage && <Loader2 className="h-5 w-5 animate-spin text-primary-600" />}
+      {query.hasNextPage && (
+        <div ref={sentinelRef} className="flex h-12 items-center justify-center">
+          {query.isFetchingNextPage && <Loader2 className="h-5 w-5 animate-spin text-primary-600 dark:text-primary-300" />}
         </div>
       )}
     </div>

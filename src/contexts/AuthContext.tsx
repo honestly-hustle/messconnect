@@ -1,106 +1,113 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { supabase, isCollegeEmail } from '@/lib/supabase';
-import type { AppUser } from '@/types';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
+import { supabase, ALLOWED_EMAIL_DOMAIN } from '@/lib/supabase';
+import type { AppUser } from '@/types';
+
+export interface ProfileInput { name: string; roll_number: string; hostel: string; year: number; branch: string }
 
 interface AuthContextValue {
   session: Session | null;
   profile: AppUser | null;
   loading: boolean;
+  /** The profile request failed. This is not the same as "has no profile yet". */
+  profileError: boolean;
+  retryProfile: () => void;
   needsOnboarding: boolean;
+  isStaff: boolean;
   signInWithGoogle: () => Promise<void>;
-  signInWithEmail: (email: string) => Promise<void>;
-  completeOnboarding: (data: Partial<AppUser>) => Promise<void>;
+  /** Resolves to true once the link is on its way. */
+  signInWithEmail: (email: string) => Promise<boolean>;
+  saveProfile: (data: ProfileInput) => Promise<boolean>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const qc = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<AppUser | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  async function loadProfile(userId: string) {
-    const { data, error } = await supabase.from('users').select('*').eq('id', userId).maybeSingle();
-    if (error) {
-      // eslint-disable-next-line no-console
-      console.error('Failed to load profile', error);
-    }
-    setProfile(data ?? null);
-  }
+  const [ready, setReady] = useState(false);
+  const userId = session?.user.id;
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      if (data.session) loadProfile(data.session.user.id).finally(() => setLoading(false));
-      else setLoading(false);
+    // Fires once straight away with the stored session, then on every change.
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      setSession(next);
+      setReady(true);
+      if (event === 'SIGNED_OUT') qc.clear();
     });
+    return () => data.subscription.unsubscribe();
+  }, [qc]);
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      setSession(newSession);
-      if (newSession) loadProfile(newSession.user.id);
-      else setProfile(null);
-    });
-
-    return () => sub.subscription.unsubscribe();
-  }, []);
+  const profileQuery = useQuery({
+    queryKey: ['profile', userId],
+    enabled: !!userId,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('my_profile').maybeSingle();
+      if (error) throw error;
+      return data as AppUser | null;
+    },
+  });
+  const profile = userId ? profileQuery.data ?? null : null;
 
   async function signInWithGoogle() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo: window.location.origin,
-        queryParams: { hd: 'youtcollege.edu' }, // restricts Google account picker to college workspace, if applicable
+        queryParams: { hd: ALLOWED_EMAIL_DOMAIN.slice(1), prompt: 'select_account' },
       },
     });
     if (error) toast.error(error.message);
   }
 
   async function signInWithEmail(email: string) {
-    if (!isCollegeEmail(email)) {
-      toast.error('Please use your official college email address.');
-      return;
-    }
     const { error } = await supabase.auth.signInWithOtp({
-      email,
+      email: email.trim().toLowerCase(),
       options: { emailRedirectTo: window.location.origin },
     });
-    if (error) toast.error(error.message);
-    else toast.success('Check your inbox for a magic sign-in link.');
+    if (error) toast.error(error.status === 429 ? 'Too many sign-in emails right now. Please try again in a while.' : error.message);
+    return !error;
   }
 
-  async function completeOnboarding(data: Partial<AppUser>) {
-    if (!session) return;
-    const { error } = await supabase.from('users').upsert({
-      id: session.user.id,
-      email: session.user.email,
-      ...data,
+  async function saveProfile(input: ProfileInput) {
+    const { error } = await supabase.rpc('save_my_profile', {
+      p_name: input.name, p_roll_number: input.roll_number, p_hostel: input.hostel, p_year: input.year, p_branch: input.branch,
     });
     if (error) {
-      toast.error('Could not save your profile: ' + error.message);
-      return;
+      toast.error(error.message);
+      return false;
     }
-    await loadProfile(session.user.id);
-    toast.success('Welcome to MessConnect!');
+    await qc.invalidateQueries({ queryKey: ['profile'] });
+    return true;
   }
 
   async function signOut() {
-    await supabase.auth.signOut();
+    // "local" signs out this device even if the network request would fail.
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    if (error) toast.error(error.message);
   }
-
-  const needsOnboarding = !!session && !profile;
 
   return (
     <AuthContext.Provider
-      value={{ session, profile, loading, needsOnboarding, signInWithGoogle, signInWithEmail, completeOnboarding, signOut }}
+      value={{
+        session, profile,
+        loading: !ready || (!!userId && profileQuery.isPending),
+        profileError: !!userId && profileQuery.isError && !profile,
+        retryProfile: () => void profileQuery.refetch(),
+        needsOnboarding: !!userId && profileQuery.isSuccess && !profile,
+        isStaff: profile?.role === 'committee' || profile?.role === 'admin',
+        signInWithGoogle, signInWithEmail, saveProfile, signOut,
+      }}
     >
       {children}
     </AuthContext.Provider>
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used within AuthProvider');

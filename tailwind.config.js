@@ -5,34 +5,36 @@ export default {
   theme: {
     extend: {
       colors: {
+        // Brinjal: brand and actions
         primary: {
-          DEFAULT: '#2563EB',
-          50: '#EFF4FF', 100: '#DBE6FE', 200: '#BFD3FE', 300: '#93B4FD',
-          400: '#608CFA', 500: '#3B6DF4', 600: '#2563EB', 700: '#1D4FCF',
-          800: '#1E42A6', 900: '#1E3A83',
+          DEFAULT: '#6B2D5C',
+          50: '#FAF3F8', 100: '#F3E3EE', 200: '#E6C6DC', 300: '#D29DC1', 400: '#BA70A2',
+          500: '#974A80', 600: '#6B2D5C', 700: '#59244C', 800: '#471C3D', 900: '#341430', 950: '#220C1F',
         },
-        success: { DEFAULT: '#22C55E', 50: '#F0FDF4', 600: '#16A34A' },
-        warning: { DEFAULT: '#F59E0B', 50: '#FFFBEB', 600: '#D97706' },
-        danger:  { DEFAULT: '#EF4444', 50: '#FEF2F2', 600: '#DC2626' },
+        // Neutrals with a trace of plum, so they sit with the brand colour
+        ink: {
+          50: '#F7F6F8', 100: '#EFEDF1', 200: '#E0DDE4', 300: '#C6C1CC', 400: '#8F8898', 500: '#6A6373',
+          600: '#524C5A', 700: '#3D3844', 800: '#2A2630', 900: '#1C1921', 950: '#131117',
+        },
+        // Turmeric: ratings and highlights
+        warning: {
+          DEFAULT: '#E9A20F',
+          50: '#FFF8E6', 100: '#FEEDC0', 200: '#FCDD8B', 300: '#F9C94F', 400: '#F5B82E',
+          500: '#E9A20F', 600: '#A86A04', 700: '#855305',
+        },
+        success: { DEFAULT: '#1F8A5B', 50: '#EAF7F0', 100: '#CDECDC', 300: '#7CCBA4', 400: '#4DB383', 500: '#1F8A5B', 600: '#187049', 700: '#13593A' },
+        danger: { DEFAULT: '#C93A32', 50: '#FDF1F0', 100: '#FADDDA', 300: '#EE9C96', 400: '#E4716A', 500: '#C93A32', 600: '#B02E27', 700: '#8E231E' },
       },
       fontFamily: {
-        sans: ['"Inter"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        display: ['"Sora"', '"Inter"', 'ui-sans-serif', 'sans-serif'],
+        sans: ['"Figtree Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['"Bricolage Grotesque Variable"', '"Figtree Variable"', 'ui-sans-serif', 'sans-serif'],
       },
-      borderRadius: { xl2: '1.25rem' },
-      boxShadow: {
-        soft: '0 2px 10px 0 rgb(15 23 42 / 0.06)',
-        softer: '0 1px 3px 0 rgb(15 23 42 / 0.05)',
-        glow: '0 0 0 1px rgb(37 99 235 / 0.1), 0 4px 16px 0 rgb(37 99 235 / 0.12)',
-      },
+      boxShadow: { lift: '0 12px 32px -8px rgb(34 12 31 / 0.28)' },
       keyframes: {
-        'fade-in': { from: { opacity: 0, transform: 'translateY(4px)' }, to: { opacity: 1, transform: 'translateY(0)' } },
-        'pop': { '0%': { transform: 'scale(0.96)' }, '100%': { transform: 'scale(1)' } },
+        'fade-in': { from: { opacity: 0 }, to: { opacity: 1 } },
+        'sheet-in': { from: { transform: 'translateY(24px)', opacity: 0 }, to: { transform: 'translateY(0)', opacity: 1 } },
       },
-      animation: {
-        'fade-in': 'fade-in 0.25s ease-out',
-        'pop': 'pop 0.15s ease-out',
-      },
+      animation: { 'fade-in': 'fade-in 0.18s ease-out', 'sheet-in': 'sheet-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1)' },
     },
   },
   plugins: [],

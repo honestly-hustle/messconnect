@@ -1,13 +1,22 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabase';
-import { useAuth } from '@/contexts/AuthContext';
-import type { MenuDay, MenuItem, Rating } from '@/types';
 import toast from 'react-hot-toast';
+import { supabase } from '@/lib/supabase';
+import { localDate } from '@/lib/format';
+import { showError } from '@/lib/toast';
+import { useAuth } from '@/contexts/AuthContext';
+import type { MealType, MenuDay, Rating } from '@/types';
 
-/** Figures out "which meal is it right now" for the default dashboard view. */
-export function currentMealSlot(): 'breakfast' | 'lunch' | 'snacks' | 'dinner' {
+export const MEALS: { key: MealType; label: string }[] = [
+  { key: 'breakfast', label: 'Breakfast' },
+  { key: 'lunch', label: 'Lunch' },
+  { key: 'snacks', label: 'Snacks' },
+  { key: 'dinner', label: 'Dinner' },
+];
+export const mealLabel = (meal: MealType) => MEALS.find((m) => m.key === meal)!.label;
+
+/** Which meal the dashboard opens on. */
+export function currentMealSlot(): MealType {
   const hour = new Date().getHours();
   if (hour < 10) return 'breakfast';
   if (hour < 15) return 'lunch';
@@ -15,59 +24,53 @@ export function currentMealSlot(): 'breakfast' | 'lunch' | 'snacks' | 'dinner' {
   return 'dinner';
 }
 
+/** True while a meal of today is still ahead, so it can't be rated yet. */
+export function isUpcomingMeal(meal: MealType) {
+  const order = MEALS.map((m) => m.key);
+  return order.indexOf(meal) > order.indexOf(currentMealSlot());
+}
+
+const MENU_COLUMNS = '*, venue:venues(id, name), menu_day_items(menu_items(*))';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function toMenuDay(row: any): MenuDay {
+  const { menu_day_items, ...day } = row;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return { ...day, items: (menu_day_items ?? []).map((i: any) => i.menu_items).filter(Boolean) };
+}
+
 export function useTodayMenu() {
+  const today = localDate();
   return useQuery({
-    queryKey: ['menu', 'today'],
+    queryKey: ['menu', today],
     queryFn: async () => {
-      const today = new Date().toISOString().slice(0, 10);
-      const { data, error } = await supabase
-        .from('menu_days')
-        .select('*, menu_day_items(menu_items(*))')
-        .eq('menu_date', today);
+      const { data, error } = await supabase.from('menu_days').select(MENU_COLUMNS).eq('menu_date', today);
       if (error) throw error;
-      return (data ?? []).map((d: any) => ({
-        ...d,
-        items: (d.menu_day_items ?? []).map((mdi: any) => mdi.menu_items) as MenuItem[],
-      })) as MenuDay[];
+      return data.map(toMenuDay);
     },
   });
 }
 
-/** Reads ?qr=<token> from the URL (what the physical QR code links to) and
- * resolves it to a specific menu_day + registers the scan for that student. */
-export function useQrMealDetection() {
+/** Resolves ?qr=<token>, the link behind a printed QR code, to its meal. */
+export function useQrMenuDay() {
   const [params] = useSearchParams();
-  const { session } = useAuth();
-  const [resolvedMenuDay, setResolvedMenuDay] = useState<MenuDay | null>(null);
-  const qrToken = params.get('qr');
-
-  useEffect(() => {
-    if (!qrToken || !session) return;
-    (async () => {
-      const { data: menuDay, error } = await supabase
-        .from('menu_days')
-        .select('*, menu_day_items(menu_items(*))')
-        .eq('qr_token', qrToken)
-        .maybeSingle();
-      if (error || !menuDay) {
-        toast.error('This QR code is invalid or expired.');
-        return;
-      }
-      await supabase.from('meal_scans').upsert({ user_id: session.user.id, menu_day_id: menuDay.id });
-      setResolvedMenuDay({
-        ...menuDay,
-        items: (menuDay.menu_day_items ?? []).map((mdi: any) => mdi.menu_items),
-      });
-    })();
-  }, [qrToken, session]);
-
-  return resolvedMenuDay;
+  const token = params.get('qr');
+  return useQuery({
+    queryKey: ['menu', 'qr', token],
+    enabled: !!token,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('menu_days').select(MENU_COLUMNS).eq('qr_token', token!).maybeSingle();
+      if (error || !data) throw new Error('This QR code is invalid or expired.');
+      return toMenuDay(data);
+    },
+  });
 }
 
 export function useMyRatingFor(menuDayId: string | undefined) {
   const { session } = useAuth();
   return useQuery({
-    queryKey: ['rating', menuDayId, session?.user.id],
+    queryKey: ['rating', 'mine', menuDayId],
     enabled: !!menuDayId && !!session,
     queryFn: async () => {
       const { data, error } = await supabase
@@ -82,16 +85,14 @@ export function useMyRatingFor(menuDayId: string | undefined) {
   });
 }
 
-/** Registers a "scan" without an actual QR code — used when a student taps a
- * meal directly on the dashboard header instead of scanning the physical
- * code. Satisfies the same one-scan-per-meal RLS gate (`ratings_insert_own_if_scanned`)
- * the QR flow relies on, so rating stays consistent regardless of entry point. */
-export function useRegisterMealScan() {
-  const { session } = useAuth();
-  return useMutation({
-    mutationFn: async (menuDayId: string) => {
-      const { error } = await supabase.from('meal_scans').upsert({ user_id: session!.user.id, menu_day_id: menuDayId });
+export function useRatingSummary(menuDayId: string | undefined) {
+  return useQuery({
+    queryKey: ['rating', 'summary', menuDayId],
+    enabled: !!menuDayId,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('meal_rating_summary', { p_menu_day_ids: [menuDayId] });
       if (error) throw error;
+      return ((data as { avg_rating: number; rating_count: number }[])[0] ?? null);
     },
   });
 }
@@ -100,19 +101,21 @@ export function useSubmitRating() {
   const { session } = useAuth();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ menuDayId, rating, comment }: { menuDayId: string; rating: number; comment?: string }) => {
-      const { error } = await supabase.from('ratings').insert({
-        user_id: session!.user.id,
-        menu_day_id: menuDayId,
-        rating,
-        comment: comment || null,
-      });
-      if (error) throw error;
+    mutationFn: async ({ menuDayId, rating, comment }: { menuDayId: string; rating: number; comment: string }) => {
+      const user_id = session!.user.id;
+      // The database only accepts a rating for a meal with a check-in (from the QR code or this tap).
+      const { error: scanError } = await supabase
+        .from('meal_scans')
+        .upsert({ user_id, menu_day_id: menuDayId }, { onConflict: 'user_id,menu_day_id', ignoreDuplicates: true });
+      if (scanError) throw scanError;
+      const { error } = await supabase.from('ratings').insert({ user_id, menu_day_id: menuDayId, rating, comment: comment.trim() || null });
+      if (error) throw error.code === '23505' ? new Error('You already rated this meal.') : error;
     },
-    onSuccess: () => {
-      toast.success('Thanks for rating today\'s meal!');
+    onSuccess: () => toast.success('Thanks for rating!'),
+    onError: showError('Could not save your rating'),
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ['rating'] });
+      qc.invalidateQueries({ queryKey: ['my-activity', 'stats'] });
     },
-    onError: (e: any) => toast.error(e.message ?? 'Could not submit rating'),
   });
 }

@@ -1,51 +1,37 @@
 import { Link } from 'react-router-dom';
-import { Lightbulb, AlertTriangle } from 'lucide-react';
+import { Lightbulb, Wrench } from 'lucide-react';
 import { useMyActivity } from '@/hooks/useActivity';
-import { SUGGESTION_STATUS_COLORS, type SuggestionStatus } from '@/types';
+import { ISSUE_STATUS, SUGGESTION_STATUS } from '@/lib/labels';
+import { timeAgo } from '@/lib/format';
+import { ErrorState, Skeletons } from '@/components/ui/Page';
+import type { IssueStatus, SuggestionStatus } from '@/types';
 
-const ISSUE_STATUS_COLOR: Record<string, string> = {
-  reported: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-  verified: 'bg-warning-50 text-warning-600 dark:bg-warning-600/10',
-  committee_reviewing: 'bg-warning-50 text-warning-600 dark:bg-warning-600/10',
-  vendor_contacted: 'bg-primary-50 text-primary-700 dark:bg-primary-600/10 dark:text-primary-400',
-  fix_in_progress: 'bg-primary-50 text-primary-700 dark:bg-primary-600/10 dark:text-primary-400',
-  completed: 'bg-success-50 text-success-600 dark:bg-success-600/10',
-  rejected: 'bg-danger-50 text-danger-600 dark:bg-danger-600/10',
-};
+export default function MyActivityFeed({ limit = 5 }: { limit?: number }) {
+  const { data, isPending, isError, refetch } = useMyActivity(limit);
 
-function statusColor(kind: 'suggestion' | 'issue', status: string) {
-  if (kind === 'suggestion') return SUGGESTION_STATUS_COLORS[status as SuggestionStatus] ?? '';
-  return ISSUE_STATUS_COLOR[status] ?? '';
-}
-
-export default function MyActivityFeed() {
-  const { data: activity, isLoading } = useMyActivity();
+  if (isPending) return <Skeletons count={1} className="h-24" />;
+  if (isError) return <ErrorState what="your posts" onRetry={refetch} />;
+  if (!data.length) return <p className="muted text-sm">Suggestions and issues you post show up here, with their status.</p>;
 
   return (
-    <div className="card p-5">
-      <h3 className="mb-3 font-display font-semibold">My Activity</h3>
-
-      {isLoading && <div className="space-y-2">{[...Array(3)].map((_, i) => <div key={i} className="skeleton h-10 w-full" />)}</div>}
-
-      {!isLoading && !activity?.length && (
-        <p className="text-sm text-slate-500">Nothing yet — post a suggestion or report an issue to see its status here.</p>
-      )}
-
-      <div className="space-y-2">
-        {activity?.map((item) => (
-          <Link
-            key={`${item.kind}-${item.id}`}
-            to={item.kind === 'suggestion' ? `/suggestions/${item.id}` : `/issues/${item.id}`}
-            className="flex items-center gap-3 rounded-lg p-2 text-sm transition hover:bg-slate-50 dark:hover:bg-slate-800/60"
-          >
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 dark:bg-slate-800">
-              {item.kind === 'suggestion' ? <Lightbulb className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
-            </span>
-            <span className="min-w-0 flex-1 truncate">{item.title}</span>
-            <span className={`badge shrink-0 ${statusColor(item.kind, item.status)}`}>{item.status.replace(/_/g, ' ')}</span>
-          </Link>
-        ))}
-      </div>
-    </div>
+    <ul className="card divide-y divide-ink-100 dark:divide-ink-800">
+      {data.map((item) => {
+        const isSuggestion = item.kind === 'suggestion';
+        const Icon = isSuggestion ? Lightbulb : Wrench;
+        const status = isSuggestion ? SUGGESTION_STATUS[item.status as SuggestionStatus] : ISSUE_STATUS[item.status as IssueStatus];
+        return (
+          <li key={item.id}>
+            <Link to={`/${item.kind}s/${item.id}`} className="flex items-center gap-3 px-4 py-3 text-sm first:rounded-t-2xl last:rounded-b-2xl hover:bg-ink-50 dark:hover:bg-ink-800/50">
+              <Icon className="h-4 w-4 shrink-0 text-ink-400" aria-label={isSuggestion ? 'Suggestion' : 'Issue'} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{item.title}</span>
+                <span className="muted text-xs">{timeAgo(item.created_at)}</span>
+              </span>
+              <span className={`badge ${status.color}`}>{status.label}</span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

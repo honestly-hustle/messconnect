@@ -1,43 +1,49 @@
-import { NavLink, Outlet } from 'react-router-dom';
-import { LayoutDashboard, MessageSquareText, AlertTriangle, UtensilsCrossed, Megaphone, Vote, Users, FileText, MapPin, Settings } from 'lucide-react';
+import { Suspense, useEffect, useRef } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { AI_ENABLED } from '@/lib/supabase';
+import { Skeletons } from '@/components/ui/Page';
 
 const ADMIN_NAV = [
-  { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/admin/suggestions', label: 'Suggestions', icon: MessageSquareText },
-  { to: '/admin/issues', label: 'Issues', icon: AlertTriangle },
-  { to: '/admin/menu', label: 'Menu', icon: UtensilsCrossed },
-  { to: '/admin/announcements', label: 'Announcements', icon: Megaphone },
-  { to: '/admin/polls', label: 'Polls', icon: Vote },
-  { to: '/admin/users', label: 'Users', icon: Users },
-  { to: '/admin/venues', label: 'Venue Activity', icon: MapPin },
-  { to: '/admin/reports', label: 'Reports', icon: FileText },
-  { to: '/admin/settings', label: 'Settings', icon: Settings },
+  { to: '/admin', label: 'Overview', end: true },
+  { to: '/admin/menu', label: 'Menu' },
+  { to: '/admin/issues', label: 'Issues' },
+  { to: '/admin/suggestions', label: 'Suggestions' },
+  { to: '/admin/announcements', label: 'Announcements' },
+  { to: '/admin/polls', label: 'Polls' },
+  { to: '/admin/users', label: 'Students' },
+  { to: '/admin/venues', label: 'Venue activity' },
+  ...(AI_ENABLED ? [{ to: '/admin/reports', label: 'Reports' }] : []),
+  { to: '/admin/settings', label: 'Settings' },
 ];
 
 export default function AdminLayout() {
+  const { pathname } = useLocation();
+  const nav = useRef<HTMLElement>(null);
+
+  // Keep the current tab in view on narrow screens.
+  useEffect(() => {
+    nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [pathname]);
+
   return (
-    <div className="grid gap-6 md:grid-cols-[200px_1fr]">
-      <nav className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
-        {ADMIN_NAV.map(({ to, label, icon: Icon, end }) => (
+    <div>
+      <nav ref={nav} aria-label="Committee" className="no-scrollbar -mx-4 -mt-2 mb-6 flex gap-5 overflow-x-auto border-b border-ink-200 px-4 dark:border-ink-800 md:mx-0 md:px-0">
+        {ADMIN_NAV.map(({ to, label, end }) => (
           <NavLink
             key={to}
             to={to}
             end={end}
             className={({ isActive }) =>
-              `flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                isActive
-                  ? 'bg-primary-50 text-primary-700 dark:bg-primary-600/10 dark:text-primary-400'
-                  : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+              `flex min-h-11 shrink-0 items-center border-b-2 text-sm font-medium transition-colors focus-visible:ring-inset focus-visible:ring-offset-0 ${
+                isActive ? 'border-primary-600 text-primary-700 dark:border-primary-300 dark:text-primary-200' : 'border-transparent text-ink-500 hover:text-ink-900 dark:text-ink-400 dark:hover:text-ink-100'
               }`
             }
           >
-            <Icon className="h-4 w-4" /> {label}
+            {label}
           </NavLink>
         ))}
       </nav>
-      <div className="min-w-0">
-        <Outlet />
-      </div>
+      <Suspense fallback={<Skeletons />}><Outlet /></Suspense>
     </div>
   );
 }

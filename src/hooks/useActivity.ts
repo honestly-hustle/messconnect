@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import { useAuth } from '@/contexts/AuthContext';
 import type { SuggestionStatus, IssueStatus } from '@/types';
 
 export interface ActivityItem {
@@ -11,34 +10,37 @@ export interface ActivityItem {
   created_at: string;
 }
 
-export function useMyActivity(limit = 8) {
-  const { session } = useAuth();
+export function useMyActivity(limit = 5) {
   return useQuery({
-    queryKey: ['my-activity', session?.user.id, limit],
-    enabled: !!session,
+    queryKey: ['my-activity', limit],
     queryFn: async () => {
-      const [{ data: suggestions, error: sErr }, { data: issues, error: iErr }] = await Promise.all([
-        supabase
-          .from('suggestions')
-          .select('id, title, status, created_at')
-          .eq('created_by', session!.user.id)
-          .order('created_at', { ascending: false })
-          .limit(limit),
-        supabase
-          .from('issues')
-          .select('id, title, status, created_at')
-          .eq('reported_by', session!.user.id)
-          .order('created_at', { ascending: false })
-          .limit(limit),
-      ]);
-      if (sErr) throw sErr;
-      if (iErr) throw iErr;
+      const { data, error } = await supabase.rpc('my_activity', { p_limit: limit });
+      if (error) throw error;
+      return data as ActivityItem[];
+    },
+  });
+}
 
-      const combined: ActivityItem[] = [
-        ...(suggestions ?? []).map((s) => ({ ...s, kind: 'suggestion' as const })),
-        ...(issues ?? []).map((i) => ({ ...i, kind: 'issue' as const })),
-      ];
-      return combined.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, limit);
+export function useMyStats() {
+  return useQuery({
+    queryKey: ['my-activity', 'stats'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('my_stats');
+      if (error) throw error;
+      return data as { suggestions: number; votes: number; ratings: number; issues: number };
+    },
+  });
+}
+
+/** Authors are not readable (posts can be anonymous), so ask the database "is this mine?". */
+export function useIsMyPost(id: string | undefined) {
+  return useQuery({
+    queryKey: ['is-my-post', id],
+    enabled: !!id,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('is_my_post', { p_id: id });
+      if (error) throw error;
+      return data as boolean;
     },
   });
 }

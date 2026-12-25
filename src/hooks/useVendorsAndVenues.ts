@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import type { Vendor, Venue } from '@/types';
+import { showError } from '@/lib/toast';
 import toast from 'react-hot-toast';
 
 export function useVendors(activeOnly = true) {
@@ -37,7 +38,7 @@ export function useCreateVendor() {
       if (error) throw error;
     },
     onSuccess: () => { toast.success('Vendor added'); qc.invalidateQueries({ queryKey: ['vendors'] }); },
-    onError: (e: any) => toast.error(e.message ?? 'Could not add vendor'),
+    onError: showError('Could not add vendor'),
   });
 }
 
@@ -52,7 +53,7 @@ export function useUpdateVendor() {
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['vendors'] }),
-    onError: (e: any) => toast.error(e.message ?? 'Could not update vendor'),
+    onError: showError('Could not update vendor'),
   });
 }
 
@@ -64,7 +65,7 @@ export function useCreateVenue() {
       if (error) throw error;
     },
     onSuccess: () => { toast.success('Venue added'); qc.invalidateQueries({ queryKey: ['venues'] }); },
-    onError: (e: any) => toast.error(e.message ?? 'Could not add venue'),
+    onError: showError('Could not add venue'),
   });
 }
 
@@ -79,6 +80,6 @@ export function useUpdateVenue() {
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['venues'] }),
-    onError: (e: any) => toast.error(e.message ?? 'Could not update venue'),
+    onError: showError('Could not update venue'),
   });
 }

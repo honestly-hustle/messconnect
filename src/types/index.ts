@@ -17,7 +17,7 @@ export interface AppUser {
   id: string;
   email: string;
   name: string;
-  roll_number: string;
+  roll_number: string | null;
   hostel: string | null;
   year: number | null;
   branch: string | null;
@@ -77,18 +77,16 @@ export interface Suggestion {
   description: string | null;
   category: SuggestionCategory;
   status: SuggestionStatus;
-  created_by: string;
-  author?: Pick<AppUser, 'id' | 'name' | 'avatar_url'>;
-  vendor_id?: string | null;
+  /** Empty for anonymous posts. */
+  author?: Pick<AppUser, 'id' | 'name' | 'avatar_url'> | null;
   vendor?: Pick<Vendor, 'id' | 'name'> | null;
-  venue_id?: string | null;
   venue?: Pick<Venue, 'id' | 'name'> | null;
   is_anonymous: boolean;
   upvote_count: number;
   downvote_count: number;
   comment_count: number;
   is_pinned: boolean;
-  my_vote?: VoteType | null;
+  merged_into: string | null;
   implemented_at?: string | null;
   ai_sentiment?: 'positive' | 'neutral' | 'negative' | null;
   created_at: string;
@@ -103,13 +101,9 @@ export interface Issue {
   photo_url: string | null;
   location: string | null;
   meal: MealType | null;
-  is_anonymous: boolean;
   severity: IssueSeverity;
   status: IssueStatus;
-  reported_by: string;
-  vendor_id?: string | null;
   vendor?: Pick<Vendor, 'id' | 'name'> | null;
-  venue_id?: string | null;
   venue?: Pick<Venue, 'id' | 'name'> | null;
   created_at: string;
 }
@@ -165,20 +159,3 @@ export interface AppNotification {
   is_read: boolean;
   created_at: string;
 }
-
-export const SUGGESTION_STATUS_COLORS: Record<SuggestionStatus, string> = {
-  pending: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-  under_review: 'bg-warning-50 text-warning-600 dark:bg-warning-600/10',
-  accepted: 'bg-primary-50 text-primary-700 dark:bg-primary-600/10 dark:text-primary-400',
-  rejected: 'bg-danger-50 text-danger-600 dark:bg-danger-600/10',
-  implemented: 'bg-success-50 text-success-600 dark:bg-success-600/10',
-};
-
-export const ISSUE_STATUS_STEPS: { key: IssueStatus; label: string }[] = [
-  { key: 'reported', label: 'Reported' },
-  { key: 'verified', label: 'Verified' },
-  { key: 'committee_reviewing', label: 'Committee Reviewing' },
-  { key: 'vendor_contacted', label: 'Vendor Contacted' },
-  { key: 'fix_in_progress', label: 'Fix In Progress' },
-  { key: 'completed', label: 'Completed' },
-];

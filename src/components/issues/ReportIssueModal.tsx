@@ -1,167 +1,92 @@
-import { useState, useRef, useEffect } from 'react';
-import { X, Camera, Trash2, RefreshCw } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { useReportIssue, uploadIssuePhoto } from '@/hooks/useIssues';
-import { useVendors, useVenues } from '@/hooks/useVendorsAndVenues';
-import { useAuth } from '@/contexts/AuthContext';
+import { useEffect, useRef, useState } from 'react';
+import { Camera, Trash2, RefreshCw } from 'lucide-react';
+import { useReportIssue } from '@/hooks/useIssues';
+import { MEALS } from '@/hooks/useMeals';
+import Modal from '@/components/ui/Modal';
+import TagFields from '@/components/ui/TagFields';
 import type { MealType } from '@/types';
 
-const CATEGORIES = ['Hygiene', 'Taste', 'Quantity', 'Queues', 'Broken QR', 'Delay', 'Vendor/Staff', 'Other'];
-const MEALS: MealType[] = ['breakfast', 'lunch', 'snacks', 'dinner'];
+const CATEGORIES = ['Hygiene', 'Taste', 'Quantity', 'Queues', 'Delay', 'Vendor/Staff', 'Broken QR', 'Other'];
 
 export default function ReportIssueModal({ onClose }: { onClose: () => void }) {
-  const { session } = useAuth();
-  const reportIssue = useReportIssue();
-  const { data: vendors } = useVendors();
-  const { data: venues } = useVenues();
-  const [form, setForm] = useState({
-    title: '', description: '', category: CATEGORIES[0],
-    meal: null as MealType | null, vendor_id: '', venue_id: '',
-  });
-  const [file, setFile] = useState<File | null>(null);
+  const report = useReportIssue();
+  const [form, setForm] = useState({ title: '', description: '', category: '', meal: '' as MealType | '', vendor_id: '', venue_id: '' });
+  const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
+  const [photo, setPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
-  // Photos are only uploaded to storage on final submit — everything before
-  // that (preview, remove, replace) is a purely local, no-network operation.
-  // This is what makes "remove/replace before submitting" actually simple:
-  // there's nothing to clean up server-side, because nothing's been sent yet.
+  // The photo stays on the device until the report is submitted.
   useEffect(() => {
-    if (!file) { setPreviewUrl(null); return; }
-    const url = URL.createObjectURL(file);
+    if (!photo) { setPreviewUrl(null); return; }
+    const url = URL.createObjectURL(photo);
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
-  }, [file]);
+  }, [photo]);
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    setFile(e.target.files?.[0] ?? null);
-  }
-
-  function handleRemovePhoto() {
-    setFile(null);
-    if (fileInputRef.current) fileInputRef.current.value = '';
-  }
-
-  function handleReplacePhoto() {
-    fileInputRef.current?.click();
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setSubmitting(true);
-    try {
-      let photo_url: string | null = null;
-      if (file && session) photo_url = await uploadIssuePhoto(file, session.user.id);
-      await reportIssue.mutateAsync({
-        ...form,
-        location: '',
-        photo_url,
-        vendor_id: form.vendor_id || null,
-        venue_id: form.venue_id || null,
-      });
-      onClose();
-    } finally {
-      setSubmitting(false);
-    }
+    report.mutate(
+      { ...form, meal: form.meal || null, vendor_id: form.vendor_id || null, venue_id: form.venue_id || null, photo },
+      { onSuccess: onClose }
+    );
   }
+
+  const pickPhoto = () => fileInput.current?.click();
 
   return (
-    <AnimatePresence>
-      <motion.div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 backdrop-blur-sm md:items-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-        <motion.div className="card max-h-[90vh] w-full max-w-lg overflow-y-auto p-6 md:mx-4" initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 60, opacity: 0 }} transition={{ type: 'spring', damping: 24, stiffness: 300 }}>
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold">Report an issue</h2>
-            <button onClick={onClose} className="rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><X className="h-5 w-5" /></button>
+    <Modal title="Report an issue" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label htmlFor="i-title" className="label">What's wrong?</label>
+          <input id="i-title" required minLength={3} maxLength={120} autoFocus className="input" placeholder="e.g. No drinking water at dinner" value={form.title} onChange={(e) => set({ title: e.target.value })} />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="i-category" className="label">Type</label>
+            <select id="i-category" required className="input" value={form.category} onChange={(e) => set({ category: e.target.value })}>
+              <option value="" disabled>Choose</option>
+              {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+            </select>
           </div>
+          <div>
+            <label htmlFor="i-meal" className="label">Meal</label>
+            <select id="i-meal" className="input" value={form.meal} onChange={(e) => set({ meal: e.target.value as MealType | '' })}>
+              <option value="">Any</option>
+              {MEALS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+            </select>
+          </div>
+        </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-500">Title</label>
-              <input required className="input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+        <TagFields venueId={form.venue_id} vendorId={form.vendor_id} onVenue={(venue_id) => set({ venue_id })} onVendor={(vendor_id) => set({ vendor_id })} />
+
+        <div>
+          <label htmlFor="i-description" className="label">Details (optional)</label>
+          <textarea id="i-description" className="input resize-none" rows={3} maxLength={2000} value={form.description} onChange={(e) => set({ description: e.target.value })} />
+        </div>
+
+        <input
+          ref={fileInput} type="file" accept="image/*" className="hidden" aria-label="Photo" tabIndex={-1}
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) setPhoto(f); e.target.value = ''; }}
+        />
+        {previewUrl ? (
+          <div className="overflow-hidden rounded-xl border border-ink-200 dark:border-ink-700">
+            <img src={previewUrl} alt="Your photo" className="max-h-56 w-full object-cover" />
+            <div className="flex">
+              <button type="button" onClick={pickPhoto} className="flex min-h-11 flex-1 items-center justify-center gap-2 text-sm font-medium hover:bg-ink-100 dark:hover:bg-ink-800"><RefreshCw className="h-4 w-4" /> Replace</button>
+              <button type="button" onClick={() => setPhoto(null)} className="flex min-h-11 flex-1 items-center justify-center gap-2 text-sm font-medium text-danger-600 hover:bg-danger-50 dark:text-danger-300 dark:hover:bg-danger-500/15"><Trash2 className="h-4 w-4" /> Remove</button>
             </div>
+          </div>
+        ) : (
+          <button type="button" onClick={pickPhoto} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-ink-300 text-sm font-medium text-ink-600 hover:border-primary-400 dark:border-ink-700 dark:text-ink-300">
+            <Camera className="h-5 w-5" /> Add a photo (optional)
+          </button>
+        )}
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-500">Category</label>
-                <select className="input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-                  {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-500">Vendor (optional)</label>
-                <select className="input" value={form.vendor_id} onChange={(e) => setForm({ ...form, vendor_id: e.target.value })}>
-                  <option value="">Not vendor-specific</option>
-                  {vendors?.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-500">Venue</label>
-                <select className="input" value={form.venue_id} onChange={(e) => setForm({ ...form, venue_id: e.target.value })}>
-                  <option value="">Not sure / general</option>
-                  {venues?.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-500">Meal (optional)</label>
-                <select className="input" value={form.meal ?? ''} onChange={(e) => setForm({ ...form, meal: (e.target.value || null) as MealType | null })}>
-                  <option value="">—</option>
-                  {MEALS.map((m) => <option key={m} value={m}>{m}</option>)}
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-500">Description</label>
-              <textarea className="input resize-none" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-500">Photo (optional)</label>
-              <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
-
-              {!previewUrl && (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex w-full items-center gap-2 rounded-xl border border-dashed border-slate-300 p-3 text-sm text-slate-500 dark:border-slate-700"
-                >
-                  <Camera className="h-4 w-4" /> Attach a photo
-                </button>
-              )}
-
-              {previewUrl && (
-                <div className="relative overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
-                  <img src={previewUrl} alt="Selected issue photo" className="max-h-56 w-full object-cover" />
-                  <div className="absolute inset-x-0 bottom-0 flex justify-end gap-2 bg-gradient-to-t from-black/60 to-transparent p-2">
-                    <button
-                      type="button"
-                      onClick={handleReplacePhoto}
-                      className="flex items-center gap-1 rounded-lg bg-white/90 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-white"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" /> Replace
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleRemovePhoto}
-                      className="flex items-center gap-1 rounded-lg bg-white/90 px-2.5 py-1.5 text-xs font-medium text-danger-600 hover:bg-white"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" /> Remove
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <button type="submit" disabled={submitting} className="btn-primary w-full">
-              {submitting ? 'Submitting…' : 'Submit report'}
-            </button>
-          </form>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+        <button type="submit" disabled={report.isPending} className="btn-primary w-full">{report.isPending ? 'Submitting…' : 'Submit report'}</button>
+        <p className="muted text-xs">Every student can see the report. Only the committee can see that you sent it.</p>
+      </form>
+    </Modal>
   );
 }

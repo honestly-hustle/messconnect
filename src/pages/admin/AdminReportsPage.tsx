@@ -18,7 +18,7 @@ export default function AdminReportsPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="font-display text-2xl font-bold">Reports</h1>
-          <p className="text-sm text-slate-500">AI-generated digests of suggestions, issues, and comments over a chosen period.</p>
+          <p className="text-sm text-ink-600 dark:text-ink-300">AI-generated digests of suggestions, issues, and comments over a chosen period.</p>
         </div>
         <div className="flex gap-2">
           <select className="input w-auto" value={periodDays} onChange={(e) => setPeriodDays(Number(e.target.value))}>
@@ -30,15 +30,15 @@ export default function AdminReportsPage() {
         </div>
       </div>
 
-      <p className="text-xs text-slate-400">
-        Requires the <code className="rounded bg-slate-100 px-1 py-0.5 dark:bg-slate-800">weekly-report</code> Edge Function to be deployed with an{' '}
-        <code className="rounded bg-slate-100 px-1 py-0.5 dark:bg-slate-800">ANTHROPIC_API_KEY</code> secret set — see the README.
+      <p className="muted text-xs">
+        Requires the <code className="rounded bg-ink-100 px-1 py-0.5 dark:bg-ink-800">weekly-report</code> Edge Function to be deployed with an{' '}
+        <code className="rounded bg-ink-100 px-1 py-0.5 dark:bg-ink-800">ANTHROPIC_API_KEY</code> secret set — see the README.
       </p>
 
       {isLoading && <div className="space-y-3">{[...Array(2)].map((_, i) => <div key={i} className="skeleton h-40 w-full" />)}</div>}
 
       {!isLoading && !reports?.length && (
-        <div className="card p-10 text-center text-sm text-slate-500">No reports generated yet.</div>
+        <div className="card p-10 text-center text-sm text-ink-600 dark:text-ink-300">No reports generated yet.</div>
       )}
 
       <div className="space-y-4">
@@ -62,9 +62,9 @@ export default function AdminReportsPage() {
               <ReportColumn icon={AlertTriangle} label="Common Complaints" items={r.summary.commonComplaints} />
             </div>
 
-            <div className="mt-4 flex items-center gap-4 border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800">
+            <div className="mt-4 flex items-center gap-4 border-t border-ink-100 pt-3 text-xs text-ink-600 dark:text-ink-300 dark:border-ink-800">
               <FileText className="h-3.5 w-3.5" />
-              <span>Sentiment: <span className="text-success-600">{r.summary.sentimentBreakdown.positive} positive</span> · <span className="text-slate-500">{r.summary.sentimentBreakdown.neutral} neutral</span> · <span className="text-danger-600">{r.summary.sentimentBreakdown.negative} negative</span></span>
+              <span>Sentiment: <span className="text-success-600">{r.summary.sentimentBreakdown.positive} positive</span> · <span className="text-ink-600 dark:text-ink-300">{r.summary.sentimentBreakdown.neutral} neutral</span> · <span className="text-danger-600">{r.summary.sentimentBreakdown.negative} negative</span></span>
             </div>
           </div>
         ))}
@@ -76,13 +76,13 @@ export default function AdminReportsPage() {
 function ReportColumn({ icon: Icon, label, items }: { icon: typeof MessageCircle; label: string; items: string[] }) {
   return (
     <div>
-      <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-500"><Icon className="h-3.5 w-3.5" /> {label}</p>
+      <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-ink-600 dark:text-ink-300"><Icon className="h-3.5 w-3.5" /> {label}</p>
       {items.length ? (
         <ul className="space-y-1 text-sm">
-          {items.map((item, i) => <li key={i} className="text-slate-600 dark:text-slate-300">• {item}</li>)}
+          {items.map((item, i) => <li key={i} className="text-ink-600 dark:text-ink-300">• {item}</li>)}
         </ul>
       ) : (
-        <p className="text-xs text-slate-400">None this week.</p>
+        <p className="muted text-xs">None this week.</p>
       )}
     </div>
   );

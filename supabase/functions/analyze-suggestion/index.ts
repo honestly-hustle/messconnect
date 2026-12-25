@@ -25,10 +25,20 @@ interface AnalysisResult {
   sentiment: 'positive' | 'neutral' | 'negative';
 }
 
+/** Runs a permission check as the caller, using the login token they sent. */
+async function callerCan(req: Request, check: 'is_member' | 'is_staff') {
+  const caller = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
+  });
+  const { data } = await caller.rpc(check);
+  return data === true;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   try {
+    if (!(await callerCan(req, 'is_member'))) return json({ error: 'Not allowed' }, 403);
     const { suggestionId } = await req.json();
     if (!suggestionId) return json({ error: 'suggestionId is required' }, 400);
     if (!ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY not configured' }, 500);

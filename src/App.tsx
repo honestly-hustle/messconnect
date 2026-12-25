@@ -1,5 +1,5 @@
-import { Suspense, lazy } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Suspense, lazy, useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import AppLayout from '@/components/layout/AppLayout';
 import LoginPage from '@/pages/LoginPage';
@@ -8,7 +8,9 @@ import DashboardPage from '@/pages/DashboardPage';
 import SuggestionBoardPage from '@/pages/SuggestionBoardPage';
 import IssuesPage from '@/pages/IssuesPage';
 import ProfilePage from '@/pages/ProfilePage';
-import FullPageSpinner from '@/components/ui/FullPageSpinner';
+import { ErrorState, FullPageSpinner } from '@/components/ui/Page';
+import { rememberPath } from '@/lib/returnPath';
+import { AI_ENABLED } from '@/lib/supabase';
 
 // Less-frequently visited or heavier (Recharts-laden) routes are code-split
 // so the initial bundle only pays for the core student flow above.
@@ -28,20 +30,29 @@ const AdminVenuesPage = lazy(() => import('@/pages/admin/AdminVenuesPage'));
 const AdminSettingsPage = lazy(() => import('@/pages/admin/AdminSettingsPage'));
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { session, profile, loading, needsOnboarding } = useAuth();
+  const { session, profile, loading, profileError, retryProfile, needsOnboarding, signOut } = useAuth();
+  const { pathname, search } = useLocation();
+  const mustLeave = !loading && (!session || needsOnboarding);
+
+  // A scanned QR code or shared link should survive the trip through login.
+  useEffect(() => {
+    if (mustLeave) rememberPath(pathname + search);
+  }, [mustLeave, pathname, search]);
 
   if (loading) return <FullPageSpinner />;
   if (!session) return <Navigate to="/login" replace />;
+  if (profileError) return <div className="mx-auto max-w-md p-6 pt-24"><ErrorState what="your profile" onRetry={retryProfile} /></div>;
   if (needsOnboarding) return <Navigate to="/onboarding" replace />;
   if (profile?.is_banned) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-6 text-center">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
         <div>
-          <h1 className="text-xl font-semibold text-danger-600">Account suspended</h1>
-          <p className="mt-2 text-sm text-slate-500">
-            Your access has been restricted by the mess committee. Contact them directly if you think this is a mistake.
+          <h1 className="text-2xl font-bold">Account suspended</h1>
+          <p className="muted mt-2 max-w-sm text-sm">
+            The mess committee has restricted your access. Contact them directly if you think this is a mistake.
           </p>
         </div>
+        <button className="btn-secondary" onClick={signOut}>Sign out</button>
       </div>
     );
   }
@@ -49,11 +60,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 function StaffRoute({ children }: { children: React.ReactNode }) {
-  const { profile } = useAuth();
-  if (profile && profile.role !== 'committee' && profile.role !== 'admin') {
-    return <Navigate to="/" replace />;
-  }
-  return <>{children}</>;
+  return useAuth().isStaff ? <>{children}</> : <Navigate to="/" replace />;
 }
 
 export default function App() {
@@ -93,7 +100,7 @@ export default function App() {
             <Route path="announcements" element={<AdminAnnouncementsPage />} />
             <Route path="polls" element={<AdminPollsPage />} />
             <Route path="users" element={<AdminUsersPage />} />
-            <Route path="reports" element={<AdminReportsPage />} />
+            {AI_ENABLED && <Route path="reports" element={<AdminReportsPage />} />}
             <Route path="venues" element={<AdminVenuesPage />} />
             <Route path="settings" element={<AdminSettingsPage />} />
           </Route>

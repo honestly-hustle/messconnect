@@ -7,11 +7,13 @@ import toast from 'react-hot-toast';
 
 export function useNotifications() {
   const { session } = useAuth();
+  const userId = session?.user.id;
   const qc = useQueryClient();
 
   const query = useQuery({
-    queryKey: ['notifications', session?.user.id],
-    enabled: !!session,
+    queryKey: ['notifications', userId],
+    enabled: !!userId,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('notifications')
@@ -26,31 +28,25 @@ export function useNotifications() {
   // Realtime: new notifications (announcements, badge unlocks, status changes, etc.)
   // land instantly without a page refresh or poll.
   useEffect(() => {
-    if (!session) return;
+    if (!userId) return;
     const channel = supabase
-      .channel(`notifications:${session.user.id}`)
+      .channel(`notifications:${userId}`)
       .on(
         'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${session.user.id}` },
+        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
         (payload) => {
           const notification = payload.new as AppNotification;
           toast(notification.title, { icon: '🔔' });
-          qc.setQueryData<AppNotification[]>(['notifications', session.user.id], (prev) =>
-            prev ? [notification, ...prev] : [notification]
+          qc.setQueryData<AppNotification[]>(['notifications', userId], (prev = []) =>
+            prev.some((n) => n.id === notification.id) ? prev : [notification, ...prev]
           );
         }
       )
       .subscribe();
-
     return () => { supabase.removeChannel(channel); };
-  }, [session, qc]);
+  }, [userId, qc]);
 
   return query;
-}
-
-export function useUnreadCount() {
-  const { data: notifications } = useNotifications();
-  return notifications?.filter((n) => !n.is_read).length ?? 0;
 }
 
 export function useMarkNotificationRead() {

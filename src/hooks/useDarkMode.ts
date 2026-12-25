@@ -1,16 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
+/** The initial class is set by the inline script in index.html. */
 export function useDarkMode() {
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    const stored = localStorage.getItem('mc-theme');
-    if (stored) return stored === 'dark';
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  });
+  const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
-    localStorage.setItem('mc-theme', isDark ? 'dark' : 'light');
-  }, [isDark]);
+  function toggle() {
+    const next = !isDark;
+    document.documentElement.classList.toggle('dark', next);
+    try { localStorage.setItem('mc-theme', next ? 'dark' : 'light'); } catch { /* private mode */ }
+    setIsDark(next);
+  }
 
-  return { isDark, toggle: () => setIsDark((d) => !d) };
+  return { isDark, toggle };
 }

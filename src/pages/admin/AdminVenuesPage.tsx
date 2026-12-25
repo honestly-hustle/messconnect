@@ -1,87 +1,55 @@
 import { useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { Download } from 'lucide-react';
-import { useVenueDailyCounts, exportToCsv, type VenueMetric } from '@/hooks/useAdmin';
+import { exportToCsv, useVenueDailyCounts, type VenueMetric } from '@/hooks/useAdmin';
+import { AXIS, GRID, SERIES, TOOLTIP } from '@/lib/chartTheme';
+import { formatDay } from '@/lib/format';
+import { ErrorState, PageHeader, Segmented, Skeletons } from '@/components/ui/Page';
 
 const METRICS: { value: VenueMetric; label: string }[] = [
-  { value: 'issues', label: 'Issues Reported' },
-  { value: 'suggestions', label: 'Suggestions Submitted' },
-  { value: 'ratings', label: 'Meals Rated' },
+  { value: 'issues', label: 'Issues' },
+  { value: 'suggestions', label: 'Suggestions' },
+  { value: 'ratings', label: 'Meals rated' },
 ];
-
-const RANGES = [
-  { value: 7, label: 'Last 7 days' },
-  { value: 30, label: 'Last 30 days' },
-  { value: 90, label: 'Last 90 days (~3 months)' },
-];
-
-const BAR_COLORS = ['#2563EB', '#22C55E', '#F59E0B', '#EF4444', '#8B5CF6'];
+const RANGES = ['7', '30', '90'].map((value) => ({ value, label: `${value} days` }));
 
 export default function AdminVenuesPage() {
   const [metric, setMetric] = useState<VenueMetric>('issues');
-  const [days, setDays] = useState(30);
-  const { data, isLoading } = useVenueDailyCounts(metric, days);
-
-  function handleExport() {
-    if (!data?.data.length) return;
-    exportToCsv(`venue-${metric}-last-${days}-days.csv`, data.data as unknown as Record<string, unknown>[]);
-  }
-
-  const totalsByVenue = (data?.venueNames ?? []).map((name) => ({
-    name,
-    total: (data?.data ?? []).reduce((sum, day) => sum + (Number(day[name]) || 0), 0),
-  }));
+  const [days, setDays] = useState('30');
+  const { data, isPending, isError, refetch } = useVenueDailyCounts(metric, Number(days));
+  const totals = data?.venueNames.map((name) => ({ name, total: data.data.reduce((sum, day) => sum + Number(day[name]), 0) }));
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="font-display text-2xl font-bold">Venue Activity</h1>
-          <p className="text-sm text-slate-500">Daily counts broken down by venue — use this as a quick filterable report.</p>
-        </div>
-        <button onClick={handleExport} className="btn-secondary"><Download className="h-4 w-4" /> Export CSV</button>
-      </div>
-
+      <PageHeader title="Venue activity">
+        <button type="button" onClick={() => exportToCsv(`venue-${metric}-${days}-days.csv`, data?.data ?? [])} className="btn-secondary"><Download className="h-4 w-4" /> Export CSV</button>
+      </PageHeader>
       <div className="flex flex-wrap gap-3">
-        <select className="input w-auto" value={metric} onChange={(e) => setMetric(e.target.value as VenueMetric)}>
-          {METRICS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-        </select>
-        <select className="input w-auto" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-          {RANGES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-        </select>
+        <Segmented label="Count" value={metric} options={METRICS} onChange={setMetric} />
+        <Segmented label="Period" value={days} options={RANGES} onChange={setDays} />
       </div>
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {totalsByVenue.map((v) => (
-          <div key={v.name} className="card p-4">
-            <p className="text-2xl font-bold">{v.total}</p>
-            <p className="text-xs text-slate-500">{v.name}</p>
-          </div>
-        ))}
-        {!totalsByVenue.length && !isLoading && (
-          <p className="col-span-full text-sm text-slate-400">No data for this metric/range yet.</p>
-        )}
-      </div>
-
-      <div className="card p-5">
-        <h2 className="mb-4 font-display font-semibold">Daily breakdown</h2>
-        {isLoading && <div className="skeleton h-64 w-full" />}
-        {!isLoading && !!data?.data.length && (
-          <ResponsiveContainer width="100%" height={320}>
-            <BarChart data={data.data}>
-              <CartesianGrid strokeDasharray="3 3" className="stroke-slate-100 dark:stroke-slate-800" />
-              <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-              <Tooltip />
-              <Legend />
-              {data.venueNames.map((name, i) => (
-                <Bar key={name} dataKey={name} stackId="venue" fill={BAR_COLORS[i % BAR_COLORS.length]} radius={i === data.venueNames.length - 1 ? [4, 4, 0, 0] : undefined} />
-              ))}
+      {isPending && <Skeletons count={1} className="h-80" />}
+      {isError && <ErrorState what="venue activity" onRetry={refetch} />}
+      {totals && !totals.length && <p className="muted text-sm">Nothing in this period.</p>}
+      {data && !!totals?.length && (
+        <section className="card p-5">
+          <dl className="mb-6 flex flex-wrap gap-x-10 gap-y-4">
+            {totals.map((t) => (
+              <div key={t.name} className="flex flex-col-reverse"><dt className="muted text-sm">{t.name}</dt><dd className="font-display text-3xl font-bold tabular-nums">{t.total}</dd></div>
+            ))}
+          </dl>
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart data={data.data} margin={{ left: -24, right: 8 }}>
+              <CartesianGrid stroke={GRID} vertical={false} />
+              <XAxis dataKey="date" tick={AXIS} tickFormatter={formatDay} tickLine={false} axisLine={false} minTickGap={24} />
+              <YAxis allowDecimals={false} tick={AXIS} tickLine={false} axisLine={false} />
+              <Tooltip {...TOOLTIP} labelFormatter={(l) => formatDay(String(l))} />
+              <Legend wrapperStyle={{ fontSize: 13 }} />
+              {data.venueNames.map((name, i) => <Bar key={name} dataKey={name} stackId="venue" maxBarSize={48} fill={SERIES[i % SERIES.length]} isAnimationActive={false} />)}
             </BarChart>
           </ResponsiveContainer>
-        )}
-        {!isLoading && !data?.data.length && <p className="text-sm text-slate-400">Nothing to show for this range yet.</p>}
-      </div>
+        </section>
+      )}
     </div>
   );
 }

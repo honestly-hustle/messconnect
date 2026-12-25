@@ -1,71 +1,74 @@
 import { useState } from 'react';
-import { Download, ShieldCheck, ShieldOff } from 'lucide-react';
-import { useAdminUsers, useUpdateUserRole, useToggleBanUser, exportToCsv } from '@/hooks/useAdmin';
+import { Download } from 'lucide-react';
+import { exportToCsv, useAdminUsers, useToggleBanUser, useUpdateUserRole } from '@/hooks/useAdmin';
+import { useDebounced } from '@/hooks/useDebounced';
+import { useAuth } from '@/contexts/AuthContext';
+import Avatar from '@/components/ui/Avatar';
+import { ErrorState, PageHeader, Skeletons } from '@/components/ui/Page';
 import type { UserRole } from '@/types';
 
-const ROLES: UserRole[] = ['student', 'committee', 'admin'];
+const ROLES: { value: UserRole; label: string }[] = [
+  { value: 'student', label: 'Student' },
+  { value: 'committee', label: 'Committee' },
+  { value: 'admin', label: 'Admin' },
+];
 
 export default function AdminUsersPage() {
+  const { profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
   const [search, setSearch] = useState('');
-  const { data: users, isLoading } = useAdminUsers(search);
+  const { data: users, isPending, isError, refetch } = useAdminUsers(useDebounced(search));
   const updateRole = useUpdateUserRole();
   const toggleBan = useToggleBanUser();
 
   function handleExport() {
-    exportToCsv(
-      'users.csv',
-      (users ?? []).map((u) => ({
-        name: u.name, roll_number: u.roll_number, email: u.email,
-        hostel: u.hostel ?? '', year: u.year ?? '', branch: u.branch ?? '',
-        role: u.role, is_banned: u.is_banned, points: u.points,
-      }))
-    );
+    exportToCsv('students.csv', (users ?? []).map((u) => ({
+      name: u.name, roll_number: u.roll_number ?? '', email: u.email, hostel: u.hostel ?? '', year: u.year ?? '', branch: u.branch ?? '', role: u.role, suspended: u.is_banned,
+    })));
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="font-display text-2xl font-bold">Users</h1>
-          <p className="text-sm text-slate-500">Manage roles and moderate accounts.</p>
-        </div>
-        <button onClick={handleExport} className="btn-secondary"><Download className="h-4 w-4" /> Export CSV</button>
-      </div>
-
-      <input className="input" placeholder="Search by name, roll number, or email…" value={search} onChange={(e) => setSearch(e.target.value)} />
-
-      {isLoading && <div className="space-y-2">{[...Array(5)].map((_, i) => <div key={i} className="skeleton h-14 w-full" />)}</div>}
-
-      <div className="card divide-y divide-slate-100 dark:divide-slate-800">
-        {users?.map((u) => (
-          <div key={u.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
-            <div className="flex items-center gap-3">
-              <img src={u.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${u.name}`} className="h-9 w-9 rounded-full" />
-              <div>
-                <p className="text-sm font-medium">{u.name} {u.is_banned && <span className="ml-1 text-xs text-danger-600">(banned)</span>}</p>
-                <p className="text-xs text-slate-400">{u.roll_number} · {u.email}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <select
-                className="input w-auto py-1.5 text-xs"
-                value={u.role}
-                onChange={(e) => updateRole.mutate({ userId: u.id, role: e.target.value as UserRole })}
-              >
-                {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-              </select>
-              <button
-                onClick={() => toggleBan.mutate({ userId: u.id, banned: !u.is_banned })}
-                className={`btn-secondary px-2 py-1.5 ${u.is_banned ? 'text-success-600' : 'text-danger-600'}`}
-                title={u.is_banned ? 'Unban' : 'Ban'}
-              >
-                {u.is_banned ? <ShieldCheck className="h-4 w-4" /> : <ShieldOff className="h-4 w-4" />}
-              </button>
-            </div>
-          </div>
-        ))}
-        {!isLoading && !users?.length && <p className="p-6 text-center text-sm text-slate-400">No users found.</p>}
-      </div>
+    <div className="space-y-5">
+      <PageHeader title="Students" hint={isAdmin ? 'Committee members can run this area. Only admins can change roles.' : 'Only admins can change roles.'}>
+        <button type="button" onClick={handleExport} className="btn-secondary"><Download className="h-4 w-4" /> Export CSV</button>
+      </PageHeader>
+      <input type="search" className="input" placeholder="Search by name, roll number or email" aria-label="Search students" value={search} onChange={(e) => setSearch(e.target.value)} />
+      {isPending && <Skeletons count={5} className="h-16" />}
+      {isError && <ErrorState what="students" onRetry={refetch} />}
+      {users && !users.length && <p className="muted text-sm">Nobody matches that search.</p>}
+      {!!users?.length && (
+        <ul className="card divide-y divide-ink-100 dark:divide-ink-800">
+          {users.map((u) => {
+            const isSelf = u.id === profile?.id;
+            const canSuspend = !isSelf && (isAdmin || u.role === 'student');
+            return (
+              <li key={u.id} className="flex flex-wrap items-center gap-3 p-4">
+                <Avatar name={u.name} />
+                <div className="min-w-0 flex-1 basis-48 text-sm">
+                  <p className="font-medium">{u.name}{isSelf && ' (you)'} {u.is_banned && <span className="badge ml-1 bg-danger-50 text-danger-700 dark:bg-danger-500/15 dark:text-danger-300">Suspended</span>}</p>
+                  <p className="muted truncate">{[u.roll_number, u.email].filter(Boolean).join(' · ')}</p>
+                </div>
+                <div className="flex gap-2">
+                  <select aria-label={`Role of ${u.name}`} className="input w-auto disabled:opacity-60" disabled={!isAdmin || isSelf} value={u.role}
+                    onChange={(e) => {
+                      const role = e.target.value as UserRole;
+                      if (role === 'admin' && !confirm(`Make ${u.name} an admin? They will be able to change everyone's role.`)) return;
+                      updateRole.mutate({ userId: u.id, role });
+                    }}>
+                    {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                  </select>
+                  {canSuspend && (
+                    <button type="button" className="btn-secondary" onClick={() => { if (u.is_banned || confirm(`Suspend ${u.name}? They lose access until you lift it.`)) toggleBan.mutate({ userId: u.id, banned: !u.is_banned }); }}>
+                      {u.is_banned ? 'Lift suspension' : 'Suspend'}
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {users?.length === 200 && <p className="muted text-sm">Showing the newest 200. Search to find someone else.</p>}
     </div>
   );
 }

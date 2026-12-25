@@ -1,84 +1,53 @@
 import { useState } from 'react';
-import { Plus, Store, MapPin } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useVendors, useVenues, useCreateVendor, useUpdateVendor, useCreateVenue, useUpdateVenue } from '@/hooks/useVendorsAndVenues';
+import { PageHeader } from '@/components/ui/Page';
 
 export default function AdminSettingsPage() {
-  const { data: vendors } = useVendors(false);
-  const { data: venues } = useVenues(false);
-  const createVendor = useCreateVendor();
-  const updateVendor = useUpdateVendor();
-  const createVenue = useCreateVenue();
-  const updateVenue = useUpdateVenue();
-  const [newVendor, setNewVendor] = useState('');
-  const [newVenue, setNewVenue] = useState('');
-
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold">Settings</h1>
-        <p className="text-sm text-slate-500">Manage the vendors and venues students can tag suggestions and issues with.</p>
+      <PageHeader title="Settings" hint="Give your venues and vendors their real names. Switching one off hides it from students and keeps its history." />
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <NameList title="Venues" single="venue" rows={useVenues(false).data} create={useCreateVenue()} update={useUpdateVenue()} />
+        <NameList title="Vendors" single="vendor" rows={useVendors(false).data} create={useCreateVendor()} update={useUpdateVendor()} />
       </div>
-
-      <div className="grid gap-6 md:grid-cols-2">
-        <div className="card p-5">
-          <h2 className="mb-3 flex items-center gap-2 font-display font-semibold"><Store className="h-4 w-4 text-primary-600" /> Vendors</h2>
-          <form
-            className="mb-4 flex gap-2"
-            onSubmit={(e) => { e.preventDefault(); if (newVendor.trim()) { createVendor.mutate(newVendor.trim()); setNewVendor(''); } }}
-          >
-            <input className="input" placeholder="New vendor name" value={newVendor} onChange={(e) => setNewVendor(e.target.value)} />
-            <button type="submit" className="btn-primary px-3"><Plus className="h-4 w-4" /></button>
-          </form>
-          <div className="space-y-2">
-            {vendors?.map((v) => (
-              <div key={v.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/60">
-                <input
-                  className="flex-1 bg-transparent text-sm outline-none"
-                  defaultValue={v.name}
-                  onBlur={(e) => { if (e.target.value.trim() && e.target.value !== v.name) updateVendor.mutate({ id: v.id, name: e.target.value.trim() }); }}
-                />
-                <label className="flex items-center gap-1.5 text-xs text-slate-500">
-                  <input type="checkbox" checked={v.is_active} onChange={(e) => updateVendor.mutate({ id: v.id, is_active: e.target.checked })} />
-                  Active
-                </label>
-              </div>
-            ))}
-            {!vendors?.length && <p className="text-sm text-slate-400">No vendors yet.</p>}
-          </div>
-        </div>
-
-        <div className="card p-5">
-          <h2 className="mb-3 flex items-center gap-2 font-display font-semibold"><MapPin className="h-4 w-4 text-primary-600" /> Venues</h2>
-          <form
-            className="mb-4 flex gap-2"
-            onSubmit={(e) => { e.preventDefault(); if (newVenue.trim()) { createVenue.mutate(newVenue.trim()); setNewVenue(''); } }}
-          >
-            <input className="input" placeholder="New venue name" value={newVenue} onChange={(e) => setNewVenue(e.target.value)} />
-            <button type="submit" className="btn-primary px-3"><Plus className="h-4 w-4" /></button>
-          </form>
-          <div className="space-y-2">
-            {venues?.map((v) => (
-              <div key={v.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/60">
-                <input
-                  className="flex-1 bg-transparent text-sm outline-none"
-                  defaultValue={v.name}
-                  onBlur={(e) => { if (e.target.value.trim() && e.target.value !== v.name) updateVenue.mutate({ id: v.id, name: e.target.value.trim() }); }}
-                />
-                <label className="flex items-center gap-1.5 text-xs text-slate-500">
-                  <input type="checkbox" checked={v.is_active} onChange={(e) => updateVenue.mutate({ id: v.id, is_active: e.target.checked })} />
-                  Active
-                </label>
-              </div>
-            ))}
-            {!venues?.length && <p className="text-sm text-slate-400">No venues yet.</p>}
-          </div>
-        </div>
-      </div>
-
-      <p className="text-xs text-slate-400">
-        Editable name fields save when you click away (blur). Unchecking "Active" hides a vendor/venue from student-facing
-        dropdowns without deleting historical data already tagged with it.
-      </p>
     </div>
+  );
+}
+
+function NameList({ title, single, rows, create, update }: {
+  title: string;
+  single: string;
+  rows?: { id: string; name: string; is_active: boolean }[];
+  create: { mutate: (name: string, opts: { onSuccess: () => void }) => void; isPending: boolean };
+  update: { mutate: (patch: { id: string; name?: string; is_active?: boolean }) => void };
+}) {
+  const [name, setName] = useState('');
+  return (
+    <section className="card p-5">
+      <h2 className="mb-3 text-lg font-bold">{title}</h2>
+      <ul className="space-y-2">
+        {rows?.map((r) => (
+          <li key={r.id} className="flex items-center gap-3">
+            <input
+              aria-label={`Name of ${r.name}`} maxLength={60} className={`input ${r.is_active ? '' : 'opacity-60'}`} defaultValue={r.name}
+              onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+              onBlur={(e) => {
+                const next = e.target.value.trim();
+                if (!next) e.target.value = r.name;
+                else if (next !== r.name) update.mutate({ id: r.id, name: next });
+              }}
+            />
+            <label className="flex shrink-0 items-center gap-1.5 text-sm">
+              <input type="checkbox" className="h-4 w-4 accent-primary-600" checked={r.is_active} onChange={(e) => update.mutate({ id: r.id, is_active: e.target.checked })} /> On
+            </label>
+          </li>
+        ))}
+      </ul>
+      <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(name.trim(), { onSuccess: () => setName('') }); }}>
+        <input className="input" maxLength={60} placeholder={`New ${single}`} aria-label={`New ${single} name`} value={name} onChange={(e) => setName(e.target.value)} />
+        <button type="submit" disabled={create.isPending || !name.trim()} className="btn-secondary"><Plus className="h-4 w-4" /> Add</button>
+      </form>
+    </section>
   );
 }

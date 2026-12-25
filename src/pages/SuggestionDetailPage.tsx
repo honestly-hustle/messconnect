@@ -1,80 +1,49 @@
-import { useParams, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { supabase } from '@/lib/supabase';
-import { ArrowBigUp, ArrowBigDown, Trash2 } from 'lucide-react';
-import { SUGGESTION_STATUS_COLORS, type Suggestion } from '@/types';
-import { useVoteSuggestion, useDeleteSuggestion } from '@/hooks/useSuggestions';
-import { useAuth } from '@/contexts/AuthContext';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, Trash2 } from 'lucide-react';
+import { useDeleteSuggestion, useSuggestion } from '@/hooks/useSuggestions';
+import { useIsMyPost } from '@/hooks/useActivity';
+import { formatDate } from '@/lib/format';
 import CommentThread from '@/components/ui/CommentThread';
+import SuggestionActions from '@/components/suggestions/SuggestionActions';
+import { SuggestionBadges } from '@/components/suggestions/SuggestionCard';
+import VoteControl from '@/components/suggestions/VoteControl';
+import { EmptyState, ErrorState, Skeletons } from '@/components/ui/Page';
 
 export default function SuggestionDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { profile } = useAuth();
-  const vote = useVoteSuggestion();
-  const deleteSuggestion = useDeleteSuggestion();
+  const { data: s, isPending, isError, error, refetch } = useSuggestion(id);
+  const { data: isMine } = useIsMyPost(id);
+  const remove = useDeleteSuggestion();
 
-  const { data: suggestion, isLoading } = useQuery({
-    queryKey: ['suggestion', id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('suggestions')
-        .select('*, author:users!suggestions_created_by_fkey(id, name, avatar_url)')
-        .eq('id', id)
-        .single();
-      if (error) throw error;
-      return data as unknown as Suggestion;
-    },
-    enabled: !!id,
-  });
+  if (isPending) return <Skeletons count={2} className="h-44" />;
+  if (isError && (error as { code?: string }).code !== '22P02') return <ErrorState what="this suggestion" onRetry={refetch} />;
+  if (!s) return <EmptyState title="Suggestion not found" hint="It may have been deleted."><Link to="/suggestions" className="link">Back to suggestions</Link></EmptyState>;
+  if (s.merged_into) return <Navigate to={`/suggestions/${s.merged_into}`} replace />;
 
-  if (isLoading) return <div className="skeleton h-40 w-full" />;
-  if (!suggestion) return <p className="text-sm text-slate-500">Suggestion not found.</p>;
-
-  const canDelete = profile?.id === suggestion.created_by && suggestion.status === 'pending';
-
-  async function handleDelete() {
-    if (!confirm('Delete this suggestion? This can\'t be undone.')) return;
-    await deleteSuggestion.mutateAsync(suggestion!.id);
-    navigate('/suggestions');
+  function handleDelete() {
+    if (confirm("Delete this suggestion? This can't be undone.")) remove.mutate(s!.id, { onSuccess: () => navigate('/suggestions', { replace: true }) });
   }
 
   return (
-    <div className="space-y-6">
-      <div className="card flex gap-4 p-6">
-        <div className="flex flex-col items-center gap-1 pt-1">
-          <button onClick={() => vote.mutate({ suggestionId: suggestion.id, vote: 'up' })} className="rounded-lg p-1 hover:bg-primary-50 dark:hover:bg-primary-600/10">
-            <ArrowBigUp className={`h-7 w-7 ${suggestion.my_vote === 'up' ? 'fill-primary-600 text-primary-600' : 'text-slate-400'}`} />
-          </button>
-          <span className="font-semibold">{suggestion.upvote_count - suggestion.downvote_count}</span>
-          <button onClick={() => vote.mutate({ suggestionId: suggestion.id, vote: 'down' })} className="rounded-lg p-1 hover:bg-danger-50 dark:hover:bg-danger-600/10">
-            <ArrowBigDown className={`h-7 w-7 ${suggestion.my_vote === 'down' ? 'fill-danger-600 text-danger-600' : 'text-slate-400'}`} />
-          </button>
-        </div>
-        <div className="flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <span className={`badge ${SUGGESTION_STATUS_COLORS[suggestion.status]}`}>{suggestion.status.replace('_', ' ')}</span>
-            {canDelete && (
-              <button
-                onClick={handleDelete}
-                className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-danger-600 hover:bg-danger-50 dark:hover:bg-danger-600/10"
-                title="Delete suggestion"
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Delete
-              </button>
+    <div className="mx-auto max-w-3xl space-y-8">
+      <Link to="/suggestions" className="muted inline-flex items-center gap-1.5 text-sm font-medium hover:text-ink-900 dark:hover:text-ink-100"><ArrowLeft className="h-4 w-4" /> Suggestions</Link>
+      <article className="!mt-4 flex gap-3 md:gap-5">
+        <VoteControl suggestion={s} />
+        <div className="min-w-0 flex-1">
+          <SuggestionBadges suggestion={s} />
+          <h1 className="mt-2 break-words text-2xl font-bold leading-tight md:text-3xl">{s.title}</h1>
+          {s.description && <p className="mt-3 max-w-prose whitespace-pre-line break-words text-ink-700 dark:text-ink-300">{s.description}</p>}
+          <div className="mt-3 flex flex-wrap items-center gap-x-2">
+            <p className="muted mr-auto text-sm">{s.is_anonymous ? 'Anonymous' : s.author?.name ?? 'A student'}, {formatDate(s.created_at)}</p>
+            <SuggestionActions suggestion={s} />
+            {isMine && s.status === 'pending' && (
+              <button type="button" onClick={handleDelete} disabled={remove.isPending} className="btn-icon hover:!text-danger-600" aria-label="Delete suggestion"><Trash2 className="h-4 w-4" /></button>
             )}
           </div>
-          <h1 className="mt-2 font-display text-xl font-bold">{suggestion.title}</h1>
-          {suggestion.description && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{suggestion.description}</p>}
-          <p className="mt-3 text-xs text-slate-400">
-            Suggested by {suggestion.is_anonymous ? 'Anonymous' : suggestion.author?.name} on {new Date(suggestion.created_at).toLocaleDateString()}
-          </p>
         </div>
-      </div>
-
-      <div className="card p-6">
-        <CommentThread suggestionId={suggestion.id} />
-      </div>
+      </article>
+      <CommentThread suggestionId={s.id} />
     </div>
   );
 }

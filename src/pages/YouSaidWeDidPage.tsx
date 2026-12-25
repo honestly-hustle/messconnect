@@ -1,39 +1,31 @@
-import { CheckCircle2 } from 'lucide-react';
-import { useImplementedSuggestions } from '@/hooks/useLeaderboard';
+import { Link } from 'react-router-dom';
+import { Check } from 'lucide-react';
+import { useImplementedSuggestions } from '@/hooks/useSuggestions';
+import { formatDate } from '@/lib/format';
+import { EmptyState, ErrorState, PageHeader, Skeletons } from '@/components/ui/Page';
 
 export default function YouSaidWeDidPage() {
-  const { data: suggestions, isLoading } = useImplementedSuggestions();
+  const { data: suggestions, isPending, isError, refetch } = useImplementedSuggestions();
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="font-display text-2xl font-bold">You Said, We Did</h1>
-        <p className="text-sm text-slate-500">Suggestions the committee has actually acted on.</p>
-      </div>
-
-      {isLoading && <div className="space-y-3">{[...Array(3)].map((_, i) => <div key={i} className="skeleton h-20 w-full" />)}</div>}
-
-      {!isLoading && !suggestions?.length && (
-        <div className="card p-10 text-center text-sm text-slate-500">Nothing implemented yet — check back soon.</div>
-      )}
-
-      <div className="space-y-3">
+    <div className="mx-auto max-w-3xl space-y-6">
+      <PageHeader title="You said, we did" hint="Student suggestions the committee has put into practice." />
+      {isPending && <Skeletons className="h-20" />}
+      {isError && <ErrorState what="this list" onRetry={refetch} />}
+      {suggestions && !suggestions.length && <EmptyState title="Nothing here yet" hint="The first suggestion that gets done will show up here." />}
+      <ul className="space-y-3">
         {suggestions?.map((s) => (
-          <div key={s.id} className="card flex items-start gap-3 p-4">
-            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-success-50 text-success-600 dark:bg-success-600/10">
-              <CheckCircle2 className="h-5 w-5" />
-            </span>
-            <div>
-              <h3 className="font-display font-semibold">{s.title}</h3>
-              {s.description && <p className="mt-1 text-sm text-slate-500">{s.description}</p>}
-              <p className="mt-2 text-xs text-slate-400">
-                Requested by {s.upvote_count} student{s.upvote_count !== 1 ? 's' : ''}
-                {s.implemented_at && ` · Implemented ${new Date(s.implemented_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}`}
-              </p>
-            </div>
-          </div>
+          <li key={s.id}>
+            <Link to={`/suggestions/${s.id}`} className="card flex gap-3 p-4 hover:bg-ink-50 dark:hover:bg-ink-800/50">
+              <Check className="mt-0.5 h-5 w-5 shrink-0 text-success-600 dark:text-success-300" />
+              <div className="min-w-0">
+                <h2 className="break-words font-semibold">{s.title}</h2>
+                <p className="muted mt-0.5 text-sm">{s.upvote_count} vote{s.upvote_count === 1 ? '' : 's'}{s.implemented_at && `, done ${formatDate(s.implemented_at)}`}</p>
+              </div>
+            </Link>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }

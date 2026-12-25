@@ -3,6 +3,8 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Comment } from '@/types';
 import toast from 'react-hot-toast';
+import { showError } from '@/lib/toast';
+import { cleanSearch } from '@/lib/format';
 
 export type CommentSort = 'newest' | 'most_liked';
 
@@ -26,6 +28,11 @@ export function buildTree(flat: Comment[], likedIds: Set<string>): CommentWithRe
   return roots;
 }
 
+/** Conversations read top to bottom, whichever way the top-level comments are sorted. */
+function repliesOldestFirst(nodes: CommentWithReplies[]): CommentWithReplies[] {
+  return nodes.map((n) => ({ ...n, replies: repliesOldestFirst([...n.replies].sort((a, b) => a.created_at.localeCompare(b.created_at))) }));
+}
+
 export function useComments(target: { suggestionId?: string; issueId?: string }, sort: CommentSort = 'newest') {
   const { session } = useAuth();
   const key = target.suggestionId ? ['comments', 'suggestion', target.suggestionId] : ['comments', 'issue', target.issueId];
@@ -34,11 +41,11 @@ export function useComments(target: { suggestionId?: string; issueId?: string },
     queryKey: [...key, sort],
     enabled: !!(target.suggestionId || target.issueId),
     queryFn: async () => {
-      let query = supabase.from('comments').select('*, author:users(id, name, avatar_url, role)');
+      let query = supabase.from('comments').select('*, author:users!comments_user_id_fkey(id, name, avatar_url, role)');
       query = target.suggestionId ? query.eq('suggestion_id', target.suggestionId) : query.eq('issue_id', target.issueId!);
       query = sort === 'most_liked'
         ? query.order('is_pinned', { ascending: false }).order('like_count', { ascending: false })
-        : query.order('is_pinned', { ascending: false }).order('created_at', { ascending: true });
+        : query.order('is_pinned', { ascending: false }).order('created_at', { ascending: false });
 
       const { data, error } = await query;
       if (error) throw error;
@@ -54,18 +61,19 @@ export function useComments(target: { suggestionId?: string; issueId?: string },
         likedIds = new Set((likes ?? []).map((l) => l.comment_id));
       }
 
-      return buildTree(comments, likedIds);
+      return repliesOldestFirst(buildTree(comments, likedIds));
     },
   });
 }
 
 /** Matches `@partial name` against student profiles for the mention autocomplete. */
 export function useMentionSearch(query: string) {
+  const term = cleanSearch(query);
   return useQuery({
-    queryKey: ['users', 'mention-search', query],
-    enabled: query.trim().length > 0,
+    queryKey: ['users', 'mention-search', term],
+    enabled: term.length > 0,
     queryFn: async () => {
-      const { data, error } = await supabase.from('users').select('id, name, avatar_url').ilike('name', `%${query.trim()}%`).limit(5);
+      const { data, error } = await supabase.from('users').select('id, name, avatar_url').ilike('name', `%${term}%`).limit(5);
       if (error) throw error;
       return data;
     },
@@ -79,52 +87,22 @@ export function usePostComment(target: { suggestionId?: string; issueId?: string
 
   return useMutation({
     mutationFn: async (input: { content: string; parentCommentId?: string | null; mentionedUserIds?: string[] }) => {
-      const { data: comment, error } = await supabase
-        .from('comments')
-        .insert({
-          suggestion_id: target.suggestionId ?? null,
-          issue_id: target.issueId ?? null,
-          parent_comment_id: input.parentCommentId ?? null,
-          user_id: session!.user.id,
-          content: input.content,
-          mentioned_user_ids: input.mentionedUserIds ?? [],
-        })
-        .select('id, content')
-        .single();
+      // Replies and mentions are notified by a database trigger.
+      const { error } = await supabase.from('comments').insert({
+        suggestion_id: target.suggestionId ?? null,
+        issue_id: target.issueId ?? null,
+        parent_comment_id: input.parentCommentId ?? null,
+        user_id: session!.user.id,
+        content: input.content,
+        mentioned_user_ids: input.mentionedUserIds ?? [],
+      });
       if (error) throw error;
-
-      // Notify whoever's being replied to (skip self-replies).
-      if (input.parentCommentId) {
-        const { data: parent } = await supabase.from('comments').select('user_id').eq('id', input.parentCommentId).single();
-        if (parent && parent.user_id !== session!.user.id) {
-          await supabase.from('notifications').insert({
-            user_id: parent.user_id,
-            type: 'comment_reply',
-            title: 'Someone replied to your comment',
-            body: input.content,
-            link_url: target.suggestionId ? `/suggestions/${target.suggestionId}` : `/issues/${target.issueId}`,
-          });
-        }
-      }
-
-      // Notify mentioned users (skip self-mentions).
-      const mentioned = (input.mentionedUserIds ?? []).filter((id) => id !== session!.user.id);
-      if (mentioned.length) {
-        await supabase.from('notifications').insert(
-          mentioned.map((userId) => ({
-            user_id: userId,
-            type: 'mention',
-            title: 'You were mentioned in a comment',
-            body: input.content,
-            link_url: target.suggestionId ? `/suggestions/${target.suggestionId}` : `/issues/${target.issueId}`,
-          }))
-        );
-      }
-
-      return comment;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
-    onError: (e: any) => toast.error(e.message ?? 'Could not post comment'),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: key });
+      qc.invalidateQueries({ queryKey: ['suggestions'] });
+    },
+    onError: showError('Could not post comment'),
   });
 }
 
@@ -133,14 +111,14 @@ export function useToggleCommentLike() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ commentId, liked }: { commentId: string; liked: boolean }) => {
-      if (liked) {
-        await supabase.from('comment_likes').delete().eq('comment_id', commentId).eq('user_id', session!.user.id);
-      } else {
-        await supabase.from('comment_likes').insert({ comment_id: commentId, user_id: session!.user.id });
-      }
+      const likes = supabase.from('comment_likes');
+      const { error } = liked
+        ? await likes.delete().eq('comment_id', commentId).eq('user_id', session!.user.id)
+        : await likes.insert({ comment_id: commentId, user_id: session!.user.id });
+      if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['comments'] }),
-    onError: (e: any) => toast.error(e.message ?? 'Could not update like'),
+    onError: showError('Could not update like'),
   });
 }
 
@@ -152,7 +130,7 @@ export function useTogglePinComment() {
       if (error) throw error;
     },
     onSuccess: () => { toast.success('Comment updated'); qc.invalidateQueries({ queryKey: ['comments'] }); },
-    onError: (e: any) => toast.error(e.message ?? 'Could not pin comment'),
+    onError: showError('Could not pin comment'),
   });
 }
 
@@ -164,6 +142,6 @@ export function useDeleteComment() {
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['comments'] }),
-    onError: (e: any) => toast.error(e.message ?? 'Could not delete comment'),
+    onError: showError('Could not delete comment'),
   });
 }

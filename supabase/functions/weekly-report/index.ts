@@ -29,10 +29,21 @@ interface Summary {
   sentimentBreakdown: { positive: number; neutral: number; negative: number };
 }
 
+/** Runs a permission check as the caller, using the login token they sent. */
+async function callerCan(req: Request, check: 'is_member' | 'is_staff') {
+  const caller = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
+  });
+  const { data } = await caller.rpc(check);
+  return data === true;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   try {
+    const scheduled = req.headers.get('Authorization') === `Bearer ${SERVICE_ROLE_KEY}`;
+    if (!scheduled && !(await callerCan(req, 'is_staff'))) return json({ error: 'Not allowed' }, 403);
     if (!ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY not configured' }, 500);
     const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 

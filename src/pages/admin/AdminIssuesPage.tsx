@@ -1,98 +1,79 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Download } from 'lucide-react';
-import { useAdminIssues, useUpdateIssueStatus, useUpdateIssueSeverity, exportToCsv } from '@/hooks/useAdmin';
-import { ISSUE_STATUS_STEPS, type IssueSeverity, type IssueStatus } from '@/types';
+import { exportToCsv, useAdminIssues, usePostAuthors, useUpdateIssueSeverity, useUpdateIssueStatus } from '@/hooks/useAdmin';
+import { ISSUE_STATUS, ISSUE_STEPS, SEVERITY } from '@/lib/labels';
+import { timeAgo } from '@/lib/format';
+import { EmptyState, ErrorState, PageHeader, Segmented, Skeletons } from '@/components/ui/Page';
+import type { Issue, IssueSeverity, IssueStatus } from '@/types';
 
-const STATUSES: (IssueStatus | 'all')[] = ['all', ...ISSUE_STATUS_STEPS.map((s) => s.key), 'rejected'];
-const SEVERITIES: IssueSeverity[] = ['low', 'medium', 'high', 'critical'];
-
-const SEVERITY_COLOR: Record<string, string> = {
-  low: 'bg-slate-100 text-slate-500 dark:bg-slate-800',
-  medium: 'bg-warning-50 text-warning-600 dark:bg-warning-600/10',
-  high: 'bg-danger-50 text-danger-600 dark:bg-danger-600/10',
-  critical: 'bg-danger-600 text-white',
-};
+const STATUSES: IssueStatus[] = [...ISSUE_STEPS, 'rejected'];
 
 export default function AdminIssuesPage() {
-  const [statusFilter, setStatusFilter] = useState<IssueStatus | 'all'>('all');
-  const { data: issues, isLoading } = useAdminIssues(statusFilter);
-  const updateStatus = useUpdateIssueStatus();
-  const updateSeverity = useUpdateIssueSeverity();
-  const [noteDraft, setNoteDraft] = useState<Record<string, string>>({});
+  const [filter, setFilter] = useState<IssueStatus | 'all'>('all');
+  const { data: issues, isPending, isError, refetch } = useAdminIssues(filter);
+  const { data: authors } = usePostAuthors(issues?.map((i) => i.id) ?? []);
 
   function handleExport() {
-    exportToCsv(
-      'issues.csv',
-      (issues ?? []).map((i) => ({
-        title: i.title, category: i.category, severity: i.severity, status: i.status,
-        location: i.location ?? '', is_anonymous: i.is_anonymous, created_at: i.created_at,
-      }))
-    );
+    exportToCsv('issues.csv', (issues ?? []).map((i) => ({
+      title: i.title, description: i.description ?? '', category: i.category, severity: i.severity, status: i.status,
+      venue: i.venue?.name ?? '', vendor: i.vendor?.name ?? '', reported_by: authors?.[i.id]?.name ?? '', created_at: i.created_at,
+    })));
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="font-display text-2xl font-bold">Issues</h1>
-          <p className="text-sm text-slate-500">Move issues through the resolution pipeline.</p>
-        </div>
-        <button onClick={handleExport} className="btn-secondary"><Download className="h-4 w-4" /> Export CSV</button>
-      </div>
-
-      <div className="flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-        {STATUSES.map((s) => (
-          <button
-            key={s}
-            onClick={() => setStatusFilter(s)}
-            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium ${statusFilter === s ? 'bg-white shadow-softer dark:bg-slate-700' : 'text-slate-500'}`}
-          >
-            {s === 'all' ? 'All' : s.replace(/_/g, ' ')}
-          </button>
-        ))}
-      </div>
-
-      {isLoading && <div className="space-y-2">{[...Array(4)].map((_, i) => <div key={i} className="skeleton h-24 w-full" />)}</div>}
-
+    <div className="space-y-5">
+      <PageHeader title="Issues" hint="The student who reported it is notified each time you change the status.">
+        <button type="button" onClick={handleExport} className="btn-secondary"><Download className="h-4 w-4" /> Export CSV</button>
+      </PageHeader>
+      <Segmented label="Status" value={filter} onChange={setFilter} options={[{ value: 'all', label: 'All' }, ...STATUSES.map((s) => ({ value: s, label: ISSUE_STATUS[s].label }))]} />
+      {isPending && <Skeletons count={4} />}
+      {isError && <ErrorState what="issues" onRetry={refetch} />}
+      {issues && !issues.length && <EmptyState title="No issues here" />}
       <div className="space-y-3">
-        {issues?.map((issue) => (
-          <div key={issue.id} className="card p-4">
-            <div className="mb-2 flex flex-wrap items-center gap-2">
-              <span className={`badge ${SEVERITY_COLOR[issue.severity]}`}>{issue.severity}</span>
-              <span className="badge bg-slate-100 text-slate-500 dark:bg-slate-800">{issue.category}</span>
-              {issue.vendor && <span className="badge bg-slate-100 text-slate-500 dark:bg-slate-800">{issue.vendor.name}</span>}
-              {issue.venue && <span className="badge bg-slate-100 text-slate-500 dark:bg-slate-800">{issue.venue.name}</span>}
-            </div>
-            <h3 className="font-display font-semibold">{issue.title}</h3>
-            {issue.description && <p className="mt-1 text-sm text-slate-500">{issue.description}</p>}
-            {issue.photo_url && <img src={issue.photo_url} className="mt-2 max-h-40 rounded-lg object-cover" />}
-
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <select
-                className="input w-auto py-1.5 text-xs"
-                value={issue.severity}
-                onChange={(e) => updateSeverity.mutate({ id: issue.id, severity: e.target.value as IssueSeverity })}
-                title="Severity (set by committee, not the reporting student)"
-              >
-                {SEVERITIES.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-              <select
-                className="input w-auto py-1.5 text-xs"
-                value={issue.status}
-                onChange={(e) => updateStatus.mutate({ id: issue.id, status: e.target.value as IssueStatus, note: noteDraft[issue.id] })}
-              >
-                {STATUSES.filter((s) => s !== 'all').map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
-              </select>
-              <input
-                className="input flex-1 py-1.5 text-xs"
-                placeholder="Optional note for this status change (e.g. vendor ETA)"
-                value={noteDraft[issue.id] ?? ''}
-                onChange={(e) => setNoteDraft({ ...noteDraft, [issue.id]: e.target.value })}
-              />
-            </div>
-          </div>
-        ))}
+        {issues?.map((issue) => <IssueRow key={issue.id} issue={issue} author={authors?.[issue.id]} />)}
       </div>
     </div>
+  );
+}
+
+function IssueRow({ issue, author }: { issue: Issue; author?: { name: string; roll_number: string | null } }) {
+  const updateStatus = useUpdateIssueStatus();
+  const updateSeverity = useUpdateIssueSeverity();
+  const [status, setStatus] = useState(issue.status);
+  const [note, setNote] = useState('');
+  const changed = status !== issue.status || !!note.trim();
+
+  return (
+    <article className="card p-4">
+      <div className="flex gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap gap-1.5">
+            <span className={`badge ${ISSUE_STATUS[issue.status].color}`}>{ISSUE_STATUS[issue.status].label}</span>
+            <span className={`badge ${SEVERITY[issue.severity].color}`}>{SEVERITY[issue.severity].label}</span>
+          </div>
+          <h2 className="mt-2 break-words font-semibold"><Link to={`/issues/${issue.id}`} className="hover:underline">{issue.title}</Link></h2>
+          {issue.description && <p className="muted mt-1 break-words text-sm">{issue.description}</p>}
+          <p className="muted mt-1 text-sm">
+            {[issue.category, issue.venue?.name, issue.vendor?.name, author && [author.name, author.roll_number].filter(Boolean).join(' '), timeAgo(issue.created_at)].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+        {issue.photo_url && <a href={issue.photo_url} target="_blank" rel="noreferrer" className="shrink-0"><img src={issue.photo_url} alt="Attached photo" loading="lazy" className="h-20 w-20 rounded-xl object-cover" /></a>}
+      </div>
+
+      <form
+        className="mt-4 flex flex-wrap gap-2"
+        onSubmit={(e) => { e.preventDefault(); updateStatus.mutate({ id: issue.id, status, note }, { onSuccess: () => setNote('') }); }}
+      >
+        <select aria-label="Severity" className="input w-auto" value={issue.severity} onChange={(e) => updateSeverity.mutate({ id: issue.id, severity: e.target.value as IssueSeverity })}>
+          {(Object.keys(SEVERITY) as IssueSeverity[]).map((s) => <option key={s} value={s}>{SEVERITY[s].label}</option>)}
+        </select>
+        <select aria-label="Status" className="input w-auto" value={status} onChange={(e) => setStatus(e.target.value as IssueStatus)}>
+          {STATUSES.map((s) => <option key={s} value={s}>{ISSUE_STATUS[s].label}</option>)}
+        </select>
+        <input aria-label="Note for students" className="input min-w-48 flex-1 basis-48" maxLength={300} placeholder="Note students will see (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+        <button type="submit" disabled={!changed || updateStatus.isPending} className="btn-primary">Update</button>
+      </form>
+    </article>
   );
 }

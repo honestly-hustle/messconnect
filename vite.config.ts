@@ -10,18 +10,20 @@ export default defineConfig({
   server: { port: 5173 },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    sourcemap: false,
     rollupOptions: {
       output: {
         manualChunks: {
+          // Without its own chunk, React lands in the recharts one and everyone downloads the charts.
+          react: ['react', 'react-dom', 'react-router-dom'],
           recharts: ['recharts'],
-          'framer-motion': ['framer-motion'],
           supabase: ['@supabase/supabase-js'],
         },
       },
     },
   },
   test: {
+    env: { VITE_SUPABASE_URL: 'http://localhost', VITE_SUPABASE_ANON_KEY: 'test' },
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
